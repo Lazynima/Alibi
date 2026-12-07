@@ -1,11 +1,13 @@
-﻿import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Clock,
   Eye,
   EyeOff,
   FastForward,
+  FileSearch,
   Flame,
   Gavel,
   Link2,
@@ -17,6 +19,7 @@ import {
   Share2,
   ShieldAlert,
   Sparkles,
+  UserCheck,
   X,
   XCircle,
 } from "lucide-react";
@@ -32,6 +35,19 @@ interface Props {
   onLeaveToLobby: () => void;
 }
 
+type BoardTab = "ALL" | "CLUES" | "ALIBIS" | "WITNESS_TWIST";
+
+interface BoardNodeItem {
+  nodeId: string;
+  category: "CLUES" | "ALIBIS" | "WITNESS_TWIST";
+  badgeLabel: string;
+  badgeVariant: "amber" | "emerald" | "crimson";
+  title: string;
+  subtitle: string;
+  body: string;
+  clue?: ClueCard;
+}
+
 export const InvestigationBoard: React.FC<Props> = ({
   match,
   accessToken,
@@ -41,8 +57,9 @@ export const InvestigationBoard: React.FC<Props> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [chatInput, setChatInput] = useState("");
+  const [activeTab, setActiveTab] = useState<BoardTab>("ALL");
   const [notebookClues, setNotebookClues] = useState<ClueCard[]>(match.clues);
-  const [openClueId, setOpenClueId] = useState<string | null>(null);
+  const [openNodeId, setOpenNodeId] = useState<string | null>(null);
   const [customNotes, setCustomNotes] = useState<Record<string, string>>({});
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([]);
   const [showWrongLinkModal, setShowWrongLinkModal] = useState(false);
@@ -56,7 +73,6 @@ export const InvestigationBoard: React.FC<Props> = ({
   const [accuseClueId, setAccuseClueId] = useState(match.me.myAccusation.accusedClueId ?? "");
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Merge incoming clues into persistent notebook so previously found evidence never disappears
   useEffect(() => {
     setNotebookClues((prev) => {
       const map = new Map<string, ClueCard>();
@@ -102,25 +118,92 @@ export const InvestigationBoard: React.FC<Props> = ({
       setShowWrongLinkModal(true);
     } else {
       noirAudio.playSfx("clue");
+      if (linkRes.suggestedTargetUserId) setTargetUserId(linkRes.suggestedTargetUserId);
+      if (linkRes.suggestedTimeSlot) setTargetSlot(linkRes.suggestedTimeSlot);
+      if (linkRes.suggestedClueId) setSelectedClueId(linkRes.suggestedClueId);
     }
   }, [match.latestLinkResult, seenLinkId]);
 
   const mePlayer = match.players.find((p) => p.userId === match.me.userId)!;
   const activeContradiction = latestContradiction ?? match.latestContradiction ?? null;
-  const slotOneClue = notebookClues.find((c) => c.id === selectedLinkIds[0]) ?? null;
-  const slotTwoClue = notebookClues.find((c) => c.id === selectedLinkIds[1]) ?? null;
 
-  function handleToggleOpenClue(clueId: string) {
+  // Build unified Detective Board items: Scene Clues + Suspect Alibis + Witness Snippet + Mid-Game Twist
+  const allBoardItems = useMemo<BoardNodeItem[]>(() => {
+    const items: BoardNodeItem[] = [];
+
+    for (const clue of notebookClues) {
+      items.push({
+        nodeId: `clue:${clue.id}`,
+        category: "CLUES",
+        badgeLabel: clue.forensicTag,
+        badgeVariant: "amber",
+        title: clue.title,
+        subtitle: `Scene Clue • ${clue.timestampHint} • ${clue.roomId}`,
+        body: clue.summary,
+        clue,
+      });
+    }
+
+    if (mePlayer.character.witnessSnippet) {
+      items.push({
+        nodeId: "witness:self",
+        category: "WITNESS_TWIST",
+        badgeLabel: "EYEWITNESS",
+        badgeVariant: "emerald",
+        title: `${mePlayer.character.name}'s Eyewitness Memory`,
+        subtitle: "Private Sighting • Cross-check against suspect alibis",
+        body: mePlayer.character.witnessSnippet,
+      });
+    }
+
+    if (match.story.midpointTwist) {
+      items.push({
+        nodeId: "twist:midpoint",
+        category: "WITNESS_TWIST",
+        badgeLabel: `TWIST [${match.story.midpointTwist.crucialTimeSlot}]`,
+        badgeVariant: "crimson",
+        title: match.story.midpointTwist.headline,
+        subtitle: `Mid-Game Forensic Update • Crucial Slot: ${match.story.midpointTwist.crucialTimeSlot}`,
+        body: match.story.midpointTwist.detail,
+      });
+    }
+
+    for (const p of match.players) {
+      for (const slot of match.story.timeSlots) {
+        items.push({
+          nodeId: `alibi:${p.userId}:${slot}`,
+          category: "ALIBIS",
+          badgeLabel: `${slot} ALIBI`,
+          badgeVariant: p.userId === match.me.userId ? "emerald" : "amber",
+          title: `${p.character.name} (${p.displayName}) — [${slot}]`,
+          subtitle: `${p.character.roleTitle} • Claimed Timeline Statement`,
+          body: p.character.alibiTimeline[slot],
+        });
+      }
+    }
+
+    return items;
+  }, [notebookClues, mePlayer, match.story.midpointTwist, match.players, match.story.timeSlots, match.me.userId]);
+
+  const filteredItems = useMemo(() => {
+    if (activeTab === "ALL") return allBoardItems;
+    return allBoardItems.filter((item) => item.category === activeTab);
+  }, [allBoardItems, activeTab]);
+
+  const slotOneItem = allBoardItems.find((i) => i.nodeId === selectedLinkIds[0]) ?? null;
+  const slotTwoItem = allBoardItems.find((i) => i.nodeId === selectedLinkIds[1]) ?? null;
+
+  function handleToggleOpenNode(nodeId: string) {
     noirAudio.playSfx("click");
-    setOpenClueId((prev) => (prev === clueId ? null : clueId));
+    setOpenNodeId((prev) => (prev === nodeId ? null : nodeId));
   }
 
-  function toggleLinkSelection(clueId: string) {
+  function toggleLinkSelection(nodeId: string) {
     noirAudio.playSfx("click");
     setSelectedLinkIds((prev) => {
-      if (prev.includes(clueId)) return prev.filter((id) => id !== clueId);
-      if (prev.length >= 2) return [prev[1]!, clueId];
-      return [...prev, clueId];
+      if (prev.includes(nodeId)) return prev.filter((id) => id !== nodeId);
+      if (prev.length >= 2) return [prev[1]!, nodeId];
+      return [...prev, nodeId];
     });
   }
 
@@ -178,14 +261,14 @@ export const InvestigationBoard: React.FC<Props> = ({
             <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", color: "#fca5a5" }}>
               <XCircle size={24} />
               <h3 className="font-display" style={{ margin: 0, fontSize: "1.3rem" }}>
-                MISMATCHED EVIDENCE LINK
+                NO CONNECTION FOUND
               </h3>
             </div>
             <p style={{ margin: "0.75rem 0", fontSize: "0.9rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
               {match.latestLinkResult.insight}
             </p>
             <div className="badge badge-crimson" style={{ marginBottom: "1rem" }}>
-              LINK TRIES REMAINING: {match.me.linkTriesRemaining} / 2
+              LINK ATTEMPTS LEFT: {match.me.linkTriesRemaining} / 2
             </div>
             <div>
               <button
@@ -197,7 +280,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                   setShowWrongLinkModal(false);
                 }}
               >
-                Dismiss &amp; Re-Examine Clues
+                Dismiss &amp; Re-Examine Board
               </button>
             </div>
           </div>
@@ -270,7 +353,7 @@ export const InvestigationBoard: React.FC<Props> = ({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#fbbf24", fontWeight: 700 }}>
-            <AlertTriangle size={18} /> {match.story.midpointTwist.headline}
+            <AlertTriangle size={18} /> {match.story.midpointTwist.headline} (Added to Deduction Board!)
           </div>
           <p style={{ margin: "0.35rem 0 0", fontSize: "0.9rem", color: "var(--text-primary)" }}>
             {match.story.midpointTwist.detail}
@@ -354,7 +437,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <MapPin size={16} color="#fbbf24" /> CRIME SCENE FLOOR PLAN
               </strong>
               <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                Click a room to collect evidence into your permanent notebook
+                Search rooms to add physical clues to your Detective Board
               </span>
             </div>
 
@@ -415,258 +498,113 @@ export const InvestigationBoard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: PERSISTENT EVIDENCE NOTEBOOK, 2-SLOT LINK BENCH, CONTRADICTION & CHAT */}
+        {/* RIGHT COLUMN: FULL DETECTIVE DEDUCTION BOARD (CLUES + ALIBIS + WITNESS + TWIST) */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
               <strong className="font-display" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <NotebookPen size={16} color="#facc15" /> EVIDENCE NOTEBOOK ({notebookClues.length})
+                <NotebookPen size={16} color="#facc15" /> DETECTIVE DEDUCTION BOARD ({allBoardItems.length})
               </strong>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <span className="badge badge-amber">LINKS: {match.me.linkTriesRemaining}/2</span>
+                <span className="badge badge-amber">LINK TRIES: {match.me.linkTriesRemaining}/2</span>
                 {match.me.canTamperClue && (
                   <span className="badge badge-crimson">1 CULPRIT TAMPER READY</span>
                 )}
               </div>
             </div>
 
+            <p style={{ margin: "0.45rem 0 0", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+              Cross-link any 2 items across <strong>Scene Clues</strong>, <strong>Suspect Alibis</strong>, your{" "}
+              <strong>Witness Memory</strong>, or the <strong>Mid-Game Twist</strong>. Only 2 link tries per match—wrong pairs burn a try!
+            </p>
+
             {/* 2 VISUAL EVIDENCE CHOOSING SLOTS */}
-            <div style={{ marginTop: "0.8rem" }}>
-              <div style={{ fontSize: "0.75rem", color: "#fde047", marginBottom: "0.45rem", fontWeight: 600 }}>
-                EVIDENCE LINK SLOTS (SELECT 2 TO TEST CONNECTION)
-              </div>
+            <div style={{ marginTop: "0.75rem" }}>
               <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-                <div className={`link-slot-box ${slotOneClue ? "link-slot-box--filled" : ""}`}>
+                <div className={`link-slot-box ${slotOneItem ? "link-slot-box--filled" : ""}`}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span className="font-mono" style={{ fontSize: "0.72rem", color: "#facc15" }}>
-                      SLOT 01
+                      NODE 01
                     </span>
-                    {slotOneClue && (
+                    {slotOneItem && (
                       <button
                         type="button"
-                        onClick={() => toggleLinkSelection(slotOneClue.id)}
+                        onClick={() => toggleLinkSelection(slotOneItem.nodeId)}
                         style={{ background: "none", border: "none", color: "#fde047", cursor: "pointer", padding: 0 }}
-                        title="Remove from Slot 01"
+                        title="Clear Node 01"
                       >
                         <X size={13} />
                       </button>
                     )}
                   </div>
-                  <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotOneClue ? "#fef08a" : "var(--text-secondary)" }}>
-                    {slotOneClue ? slotOneClue.title : "Pick first clue..."}
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotOneItem ? "#fef08a" : "var(--text-secondary)" }}>
+                    {slotOneItem ? slotOneItem.title : "Pick clue, alibi, witness or twist..."}
                   </div>
                 </div>
 
-                <div className={`link-slot-box ${slotTwoClue ? "link-slot-box--filled" : ""}`}>
+                <div className={`link-slot-box ${slotTwoItem ? "link-slot-box--filled" : ""}`}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span className="font-mono" style={{ fontSize: "0.72rem", color: "#facc15" }}>
-                      SLOT 02
+                      NODE 02
                     </span>
-                    {slotTwoClue && (
+                    {slotTwoItem && (
                       <button
                         type="button"
-                        onClick={() => toggleLinkSelection(slotTwoClue.id)}
+                        onClick={() => toggleLinkSelection(slotTwoItem.nodeId)}
                         style={{ background: "none", border: "none", color: "#fde047", cursor: "pointer", padding: 0 }}
-                        title="Remove from Slot 02"
+                        title="Clear Node 02"
                       >
                         <X size={13} />
                       </button>
                     )}
                   </div>
-                  <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotTwoClue ? "#fef08a" : "var(--text-secondary)" }}>
-                    {slotTwoClue ? slotTwoClue.title : "Pick second clue..."}
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotTwoItem ? "#fef08a" : "var(--text-secondary)" }}>
+                    {slotTwoItem ? slotTwoItem.title : "Pick second item to connect..."}
                   </div>
                 </div>
+              </div>
+
+              {/* LINK SUBMIT BAR */}
+              <div
+                style={{
+                  marginTop: "0.65rem",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "0.6rem",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: "0.78rem", color: "#fde047" }}>
+                  Selected: <strong>{selectedLinkIds.length} / 2</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-amber"
+                  style={{ padding: "0.45rem 0.85rem", fontSize: "0.8rem" }}
+                  disabled={selectedLinkIds.length !== 2 || match.me.linkTriesRemaining <= 0}
+                  onClick={() => {
+                    const [clueAId, clueBId] = selectedLinkIds;
+                    setSelectedLinkIds([]);
+                    runAction("link", { clueAId, clueBId });
+                  }}
+                >
+                  <Link2 size={14} /> Test Deduction Link ({match.me.linkTriesRemaining} Tries Left)
+                </button>
               </div>
             </div>
 
-            {notebookClues.length === 0 ? (
-              <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", margin: "0.8rem 0 0" }}>
-                No evidence collected yet. Click any room on the floor plan—every clue stays permanently in your notebook.
-              </p>
-            ) : (
-              <>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginTop: "0.8rem" }}>
-                  {notebookClues.map((clue) => {
-                    const selectedIdx = selectedLinkIds.indexOf(clue.id);
-                    const isPicked = selectedIdx !== -1;
-                    const isOpen = openClueId === clue.id;
-
-                    return (
-                      <div
-                        key={clue.id}
-                        className={`evidence-card ${isPicked ? "evidence-card--selected" : ""}`}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleOpenClue(clue.id)}
-                            style={{
-                              background: "none",
-                              border: "none",
-                              color: isPicked ? "#fef08a" : "var(--text-primary)",
-                              fontWeight: 700,
-                              fontSize: "0.88rem",
-                              cursor: "pointer",
-                              padding: 0,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              textAlign: "left",
-                            }}
-                          >
-                            <span>{clue.title}</span>
-                            {isOpen ? <ChevronUp size={15} color="#facc15" /> : <ChevronDown size={15} color="#9ca3af" />}
-                          </button>
-
-                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                            {isPicked && (
-                              <span
-                                className="font-mono"
-                                style={{
-                                  fontSize: "0.7rem",
-                                  padding: "0.15rem 0.45rem",
-                                  borderRadius: 999,
-                                  background: "#facc15",
-                                  color: "#111318",
-                                  fontWeight: 800,
-                                }}
-                              >
-                                SLOT 0{selectedIdx + 1}
-                              </span>
-                            )}
-                            <span className="badge badge-amber">{clue.forensicTag}</span>
-                            <span className={`badge ${clue.isShared ? "badge-emerald" : "badge-crimson"}`}>
-                              {clue.isShared ? <Eye size={11} /> : <EyeOff size={11} />}
-                              {clue.isShared ? "SHARED" : "PRIVATE"}
-                            </span>
-                          </div>
-                        </div>
-
-                        <p style={{ margin: "0.4rem 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                          {clue.summary}
-                        </p>
-
-                        {isOpen && (
-                          <div
-                            style={{
-                              marginTop: "0.55rem",
-                              padding: "0.65rem",
-                              borderRadius: 8,
-                              background: "rgba(11, 13, 18, 0.7)",
-                              border: "1px solid rgba(250, 204, 21, 0.25)",
-                              fontSize: "0.8rem",
-                            }}
-                          >
-                            <div style={{ color: "#fde047", marginBottom: 4 }}>
-                              <strong>Timestamp Hint:</strong> {clue.timestampHint} • <strong>Location:</strong> {clue.roomId}
-                            </div>
-                            <label style={{ display: "block", color: "var(--text-secondary)", marginBottom: 4 }}>
-                              Your Personal Case Note:
-                            </label>
-                            <input
-                              className="input-field"
-                              style={{ fontSize: "0.8rem", padding: "0.4rem 0.6rem" }}
-                              placeholder="Write a quick note about this clue..."
-                              value={customNotes[clue.id] ?? ""}
-                              onChange={(e) =>
-                                setCustomNotes((prev) => ({ ...prev, [clue.id]: e.target.value }))
-                              }
-                            />
-                          </div>
-                        )}
-
-                        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className={`btn ${isPicked ? "btn-amber" : "btn-ghost"}`}
-                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
-                            onClick={() => toggleLinkSelection(clue.id)}
-                          >
-                            <Link2 size={13} />
-                            {isPicked ? `Selected (Slot 0${selectedIdx + 1})` : "Select for Link"}
-                          </button>
-
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
-                            onClick={() => handleToggleOpenClue(clue.id)}
-                          >
-                            {isOpen ? "Close Note" : "Open Note"}
-                          </button>
-
-                          {!clue.isShared && clue.isFoundByMe && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost"
-                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
-                              onClick={() => runAction("share-clue", { clueId: clue.id })}
-                            >
-                              <Share2 size={13} /> Pin to Shared Board
-                            </button>
-                          )}
-
-                          {match.me.canTamperClue && (
-                            <button
-                              type="button"
-                              className="btn btn-crimson"
-                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
-                              onClick={() => runAction("tamper", { clueId: clue.id })}
-                            >
-                              <Sparkles size={13} /> Forge / Smudge Clue
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* LINK EVIDENCE SUBMIT BAR */}
-                <div
-                  style={{
-                    marginTop: "0.85rem",
-                    paddingTop: "0.75rem",
-                    borderTop: "1px solid var(--border-subtle)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "0.6rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span style={{ fontSize: "0.78rem", color: "#fde047" }}>
-                    Slots Filled: <strong>{selectedLinkIds.length} / 2</strong>
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-amber"
-                    style={{ padding: "0.45rem 0.85rem", fontSize: "0.8rem" }}
-                    disabled={selectedLinkIds.length !== 2 || match.me.linkTriesRemaining <= 0}
-                    onClick={() => {
-                      const [clueAId, clueBId] = selectedLinkIds;
-                      setSelectedLinkIds([]);
-                      runAction("link", { clueAId, clueBId });
-                    }}
-                  >
-                    <Link2 size={14} /> Link Evidence ({match.me.linkTriesRemaining} Tries Left)
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* UNLOCKED DEDUCTION INSIGHTS FROM VALID LINKS */}
+            {/* UNLOCKED DEDUCTION INSIGHTS */}
             {match.me.unlockedInsights.length > 0 && (
-              <div style={{ marginTop: "0.85rem", display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+              <div style={{ marginTop: "0.8rem", display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                 {match.me.unlockedInsights.map((ins, i) => (
                   <div
                     key={i}
                     style={{
                       padding: "0.65rem 0.8rem",
                       borderRadius: 8,
-                      background: "rgba(16, 185, 129, 0.12)",
-                      border: "1px solid rgba(16, 185, 129, 0.4)",
+                      background: "rgba(16, 185, 129, 0.13)",
+                      border: "1px solid rgba(16, 185, 129, 0.45)",
                       fontSize: "0.8rem",
                       color: "#a7f3d0",
                     }}
@@ -676,6 +614,190 @@ export const InvestigationBoard: React.FC<Props> = ({
                 ))}
               </div>
             )}
+
+            {/* CATEGORY FILTER TABS */}
+            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginTop: "0.85rem" }}>
+              {(
+                [
+                  { id: "ALL", label: `All Board (${allBoardItems.length})` },
+                  { id: "CLUES", label: `Scene Clues (${notebookClues.length})` },
+                  { id: "ALIBIS", label: `Suspect Alibis (${match.players.length * 3})` },
+                  { id: "WITNESS_TWIST", label: "Witness & Twist" },
+                ] as Array<{ id: BoardTab; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`btn ${activeTab === tab.id ? "btn-amber" : "btn-ghost"}`}
+                  style={{ padding: "0.35rem 0.65rem", fontSize: "0.76rem" }}
+                  onClick={() => {
+                    noirAudio.playSfx("click");
+                    setActiveTab(tab.id);
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* BOARD CARDS LIST */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.65rem",
+                marginTop: "0.75rem",
+                maxHeight: 420,
+                overflowY: "auto",
+                paddingRight: 2,
+              }}
+            >
+              {filteredItems.map((item) => {
+                const selectedIdx = selectedLinkIds.indexOf(item.nodeId);
+                const isPicked = selectedIdx !== -1;
+                const isOpen = openNodeId === item.nodeId;
+                const clue = item.clue;
+
+                return (
+                  <div
+                    key={item.nodeId}
+                    className={`evidence-card ${isPicked ? "evidence-card--selected" : ""}`}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOpenNode(item.nodeId)}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: isPicked ? "#fef08a" : "var(--text-primary)",
+                          fontWeight: 700,
+                          fontSize: "0.86rem",
+                          cursor: "pointer",
+                          padding: 0,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                          textAlign: "left",
+                        }}
+                      >
+                        {item.category === "ALIBIS" ? (
+                          <Clock size={14} color="#38bdf8" />
+                        ) : item.category === "WITNESS_TWIST" ? (
+                          <UserCheck size={14} color="#34d399" />
+                        ) : (
+                          <FileSearch size={14} color="#facc15" />
+                        )}
+                        <span>{item.title}</span>
+                        {isOpen ? <ChevronUp size={15} color="#facc15" /> : <ChevronDown size={15} color="#9ca3af" />}
+                      </button>
+
+                      <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
+                        {isPicked && (
+                          <span
+                            className="font-mono"
+                            style={{
+                              fontSize: "0.7rem",
+                              padding: "0.15rem 0.45rem",
+                              borderRadius: 999,
+                              background: "#facc15",
+                              color: "#111318",
+                              fontWeight: 800,
+                            }}
+                          >
+                            NODE 0{selectedIdx + 1}
+                          </span>
+                        )}
+                        <span className={`badge badge-${item.badgeVariant}`}>{item.badgeLabel}</span>
+                        {clue && (
+                          <span className={`badge ${clue.isShared ? "badge-emerald" : "badge-crimson"}`}>
+                            {clue.isShared ? <Eye size={11} /> : <EyeOff size={11} />}
+                            {clue.isShared ? "SHARED" : "PRIVATE"}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: "0.74rem", color: "var(--text-secondary)", marginTop: 3 }}>
+                      {item.subtitle}
+                    </div>
+
+                    <p style={{ margin: "0.4rem 0", fontSize: "0.82rem", color: "var(--text-primary)" }}>
+                      {item.body}
+                    </p>
+
+                    {isOpen && (
+                      <div
+                        style={{
+                          marginTop: "0.5rem",
+                          padding: "0.6rem",
+                          borderRadius: 8,
+                          background: "rgba(11, 13, 18, 0.72)",
+                          border: "1px solid rgba(250, 204, 21, 0.25)",
+                          fontSize: "0.8rem",
+                        }}
+                      >
+                        <label style={{ display: "block", color: "#fde047", marginBottom: 4 }}>
+                          Detective Margin Note:
+                        </label>
+                        <input
+                          className="input-field"
+                          style={{ fontSize: "0.8rem", padding: "0.4rem 0.6rem" }}
+                          placeholder="Jot down your suspicion or timeline check..."
+                          value={customNotes[item.nodeId] ?? ""}
+                          onChange={(e) =>
+                            setCustomNotes((prev) => ({ ...prev, [item.nodeId]: e.target.value }))
+                          }
+                        />
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className={`btn ${isPicked ? "btn-amber" : "btn-ghost"}`}
+                        style={{ padding: "0.32rem 0.65rem", fontSize: "0.76rem" }}
+                        onClick={() => toggleLinkSelection(item.nodeId)}
+                      >
+                        <Link2 size={13} />
+                        {isPicked ? `Selected (Node 0${selectedIdx + 1})` : "Select to Link"}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: "0.32rem 0.65rem", fontSize: "0.76rem" }}
+                        onClick={() => handleToggleOpenNode(item.nodeId)}
+                      >
+                        {isOpen ? "Close Note" : "Add Note"}
+                      </button>
+
+                      {clue && !clue.isShared && clue.isFoundByMe && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{ padding: "0.32rem 0.65rem", fontSize: "0.76rem" }}
+                          onClick={() => runAction("share-clue", { clueId: clue.id })}
+                        >
+                          <Share2 size={13} /> Share to All
+                        </button>
+                      )}
+
+                      {clue && match.me.canTamperClue && (
+                        <button
+                          type="button"
+                          className="btn btn-crimson"
+                          style={{ padding: "0.32rem 0.65rem", fontSize: "0.76rem" }}
+                          onClick={() => runAction("tamper", { clueId: clue.id })}
+                        >
+                          <Sparkles size={13} /> Forge / Smudge
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* SLAM CONTRADICTION PANEL */}

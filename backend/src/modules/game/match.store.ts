@@ -270,46 +270,167 @@ class MatchCoordinator {
         throw new Error("NO_LINK_TRIES_LEFT");
       }
       if (!clueAId || !clueBId || clueAId === clueBId) {
-        throw new Error("SELECT_TWO_DISTINCT_CLUES");
+        throw new Error("SELECT_TWO_DISTINCT_ITEMS");
       }
 
       const story = getStoryPack(match.storyId);
-      const clueA = story.clues.find((c) => c.id === clueAId);
-      const clueB = story.clues.find((c) => c.id === clueBId);
-      if (!clueA || !clueB) throw new Error("INVALID_CLUE_ID");
-
       const allShared = new Set(match.players.flatMap((p) => p.sharedClueIds));
-      const hasA = player.foundClueIds.includes(clueA.id) || allShared.has(clueA.id);
-      const hasB = player.foundClueIds.includes(clueB.id) || allShared.has(clueB.id);
-      if (!hasA || !hasB) throw new Error("CLUE_NOT_ACCESSIBLE");
+      const viewerChar = story.characters.find((c) => c.id === player.characterId)!;
 
+      type ParsedNode =
+        | { kind: "clue"; id: string; title: string; suspectCharId: string; slot: string; isRedHerring: boolean }
+        | { kind: "alibi"; targetUserId: string; targetCharId: string; targetName: string; slot: "9:15" | "9:30" | "9:45"; text: string }
+        | { kind: "witness"; text: string }
+        | { kind: "twist"; slot: "9:15" | "9:30" | "9:45"; headline: string };
+
+      const parseNode = (rawId: string): ParsedNode => {
+        if (rawId === "witness:self") {
+          return { kind: "witness", text: viewerChar.witnessSnippet };
+        }
+        if (rawId === "twist:midpoint") {
+          if (!match.twistRevealed && match.phase !== "REVEAL") {
+            throw new Error("TWIST_NOT_REVEALED_YET");
+          }
+          return {
+            kind: "twist",
+            slot: story.midpointTwist.crucialTimeSlot,
+            headline: story.midpointTwist.headline,
+          };
+        }
+        if (rawId.startsWith("alibi:")) {
+          const [, targetUserId, slotRaw] = rawId.split(":");
+          const slot = slotRaw as "9:15" | "9:30" | "9:45";
+          const targetPlayer = match.players.find((p) => p.userId === targetUserId);
+          if (!targetPlayer || !["9:15", "9:30", "9:45"].includes(slot)) {
+            throw new Error("INVALID_ALIBI_NODE");
+          }
+          const targetChar = story.characters.find((c) => c.id === targetPlayer.characterId)!;
+          return {
+            kind: "alibi",
+            targetUserId: targetPlayer.userId,
+            targetCharId: targetChar.id,
+            targetName: targetChar.name,
+            slot,
+            text: targetChar.alibiTimeline[slot],
+          };
+        }
+
+        const cleanClueId = rawId.startsWith("clue:") ? rawId.slice(5) : rawId;
+        const clue = story.clues.find((c) => c.id === cleanClueId);
+        if (!clue) throw new Error("INVALID_CLUE_ID");
+        const hasAccess = player.foundClueIds.includes(clue.id) || allShared.has(clue.id);
+        if (!hasAccess) throw new Error("CLUE_NOT_ACCESSIBLE");
+
+        const slotMatch = clue.timestampHint.match(/(9:15|9:30|9:45)/);
+        return {
+          kind: "clue",
+          id: clue.id,
+          title: clue.title,
+          suspectCharId: clue.implicatesCharacterId,
+          slot: slotMatch ? slotMatch[1]! : story.midpointTwist.crucialTimeSlot,
+          isRedHerring: clue.isRedHerring,
+        };
+      };
+
+      const nodeA = parseNode(clueAId);
+      const nodeB = parseNode(clueBId);
+
+      // Consume 1 of the 2 match link attempts
       player.linkTriesRemaining -= 1;
 
-      const sameSuspect = clueA.implicatesCharacterId === clueB.implicatesCharacterId;
-      const bothCriticalTime =
-        clueA.timestampHint === story.midpointTwist.crucialTimeSlot &&
-        clueB.timestampHint === story.midpointTwist.crucialTimeSlot;
+      const pair = [nodeA, nodeB];
+      const alibiNode = pair.find((n): n is Extract<ParsedNode, { kind: "alibi" }> => n.kind === "alibi");
+      const clueNode = pair.find((n): n is Extract<ParsedNode, { kind: "clue" }> => n.kind === "clue");
+      const witnessNode = pair.find((n): n is Extract<ParsedNode, { kind: "witness" }> => n.kind === "witness");
+      const twistNode = pair.find((n): n is Extract<ParsedNode, { kind: "twist" }> => n.kind === "twist");
 
-      const isMatch = sameSuspect || bothCriticalTime;
-      const implicatedChar = story.characters.find((c) => c.id === clueA.implicatesCharacterId);
+      let isMatch = false;
+      let outcomeType: "CONTRADICTION" | "CORROBORATION" | "MISMATCH" = "MISMATCH";
+      let insightText = "";
+      let suggestedTargetUserId: string | undefined;
+      let suggestedTimeSlot: "9:15" | "9:30" | "9:45" | undefined;
+      let suggestedClueId: string | undefined;
 
-      const insightText = isMatch
-        ? sameSuspect
-          ? `LINK VERIFIED (${clueA.title} + ${clueB.title}): Both point to ${implicatedChar?.name ?? "the same suspect"} around ${clueA.timestampHint}—check their claimed alibi for that slot!`
-          : `LINK VERIFIED (${clueA.title} + ${clueB.title}): Both anchor to the ${story.midpointTwist.crucialTimeSlot} window (${story.midpointTwist.headline}). Compare every suspect's ${story.midpointTwist.crucialTimeSlot} alibi against it.`
-        : `MISMATCHED LINK: ${clueA.title} and ${clueB.title} do not corroborate each other. Try pairing clues that share a suspect or timeline anchor.`;
+      // Case 1: Clue + Suspect Alibi
+      if (clueNode && alibiNode) {
+        const sameSuspect = clueNode.suspectCharId === alibiNode.targetCharId;
+        const sameSlot = clueNode.slot === alibiNode.slot;
+        if (sameSuspect && sameSlot && !clueNode.isRedHerring) {
+          isMatch = true;
+          outcomeType = "CONTRADICTION";
+          suggestedTargetUserId = alibiNode.targetUserId;
+          suggestedTimeSlot = alibiNode.slot;
+          suggestedClueId = clueNode.id;
+          insightText = `CONTRADICTION UNCOVERED: "${clueNode.title}" places ${alibiNode.targetName} at the scene during [${alibiNode.slot}], directly breaking their claimed alibi ("${alibiNode.text}").`;
+        } else if (sameSuspect) {
+          isMatch = true;
+          outcomeType = "CORROBORATION";
+          insightText = `SUSPECT LINK: "${clueNode.title}" implicates ${alibiNode.targetName}, but the timestamp [${clueNode.slot}] points to a different window than [${alibiNode.slot}]. Check their ${clueNode.slot} alibi!`;
+        }
+      }
+      // Case 2: Witness Statement + Suspect Alibi
+      else if (witnessNode && alibiNode) {
+        const mentionsName = witnessNode.text.toLowerCase().includes(alibiNode.targetName.toLowerCase());
+        const mentionsSlot = witnessNode.text.includes(alibiNode.slot);
+        if (mentionsName && mentionsSlot) {
+          isMatch = true;
+          outcomeType = "CONTRADICTION";
+          suggestedTargetUserId = alibiNode.targetUserId;
+          suggestedTimeSlot = alibiNode.slot;
+          insightText = `EYEWITNESS BREAKTHROUGH: Your witness observation ("${witnessNode.text}") directly contradicts ${alibiNode.targetName}'s [${alibiNode.slot}] alibi!`;
+        }
+      }
+      // Case 3: Mid-Game Twist + Suspect Alibi or Clue
+      else if (twistNode && alibiNode) {
+        if (alibiNode.slot === twistNode.slot) {
+          isMatch = true;
+          outcomeType = "CORROBORATION";
+          insightText = `TIMELINE WINDOW LOCKED: Because "${twistNode.headline}" shifts the crime window to [${twistNode.slot}], ${alibiNode.targetName}'s [${alibiNode.slot}] alibi ("${alibiNode.text}") is now a prime target for physical evidence.`;
+        }
+      } else if (twistNode && clueNode) {
+        if (clueNode.slot === twistNode.slot && !clueNode.isRedHerring) {
+          isMatch = true;
+          outcomeType = "CORROBORATION";
+          const suspectChar = story.characters.find((c) => c.id === clueNode.suspectCharId);
+          insightText = `FORENSIC MATCH: "${clueNode.title}" occurred inside the exact [${twistNode.slot}] window exposed by the Midpoint Twist—implicating ${suspectChar?.name ?? "a suspect"}!`;
+        }
+      }
+      // Case 4: Two Clues
+      else if (nodeA.kind === "clue" && nodeB.kind === "clue") {
+        if (nodeA.suspectCharId === nodeB.suspectCharId && !nodeA.isRedHerring && !nodeB.isRedHerring) {
+          isMatch = true;
+          outcomeType = "CORROBORATION";
+          const suspectChar = story.characters.find((c) => c.id === nodeA.suspectCharId);
+          insightText = `DOUBLE EVIDENCE LINK: Both "${nodeA.title}" and "${nodeB.title}" independently implicate ${suspectChar?.name ?? "the same suspect"}. Cross-examine their timeline!`;
+        }
+      }
+      // Case 5: Witness Statement + Clue
+      else if (witnessNode && clueNode) {
+        const suspectChar = story.characters.find((c) => c.id === clueNode.suspectCharId);
+        if (suspectChar && witnessNode.text.toLowerCase().includes(suspectChar.name.toLowerCase())) {
+          isMatch = true;
+          outcomeType = "CORROBORATION";
+          insightText = `WITNESS + FORENSIC CORROBORATION: Your sighting of ${suspectChar.name} aligns with "${clueNode.title}" (${clueNode.slot}).`;
+        }
+      }
 
-      if (isMatch && !player.unlockedInsights.includes(insightText)) {
+      if (!isMatch) {
+        insightText = `NO CONNECTION FOUND: Those two items do not corroborate or contradict each other. You have ${player.linkTriesRemaining} link attempt(s) remaining—compare timestamps, suspect names, and witness notes carefully.`;
+      } else if (!player.unlockedInsights.includes(insightText)) {
         player.unlockedInsights.push(insightText);
       }
 
       match.latestLinkResult = {
         id: crypto.randomUUID(),
         userId,
-        clueAId,
-        clueBId,
+        nodeAId: clueAId,
+        nodeBId: clueBId,
         isMatch,
+        outcomeType,
         insight: insightText,
+        suggestedTargetUserId,
+        suggestedTimeSlot,
+        suggestedClueId,
         createdAt: new Date().toISOString(),
       };
 
@@ -481,4 +602,5 @@ class MatchCoordinator {
 }
 
 export const matchCoordinator = new MatchCoordinator();
+
 

@@ -99,10 +99,14 @@ export interface ContradictionEvent {
 export interface LinkAttemptResult {
   id: string;
   userId: string;
-  clueAId: string;
-  clueBId: string;
+  nodeAId: string;
+  nodeBId: string;
   isMatch: boolean;
+  outcomeType: "CONTRADICTION" | "CORROBORATION" | "MISMATCH";
   insight: string;
+  suggestedTargetUserId?: string;
+  suggestedTimeSlot?: "9:15" | "9:30" | "9:45";
+  suggestedClueId?: string;
   createdAt: string;
 }
 
@@ -166,3 +170,4 @@ export interface MatchViewState {
     explanation: string;
   } | null;
 }
+
