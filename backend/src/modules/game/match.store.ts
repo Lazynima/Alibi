@@ -176,6 +176,7 @@ class MatchCoordinator {
         characterId: shuffledChars[idx]!.id,
         isCulprit: idx === culpritIndex,
         investigationPoints: 2,
+        searchedRoomIds: [],
         linkTriesRemaining: 2,
         foundClueIds: [],
         sharedClueIds: [],
@@ -246,6 +247,9 @@ class MatchCoordinator {
       const unfoundInStory = story.clues.find((c) => !player.foundClueIds.includes(c.id));
       const unfound = unfoundInRoom ?? unfoundInStory ?? pool[0];
       player.investigationPoints -= 1;
+      if (!player.searchedRoomIds.includes(roomId)) {
+        player.searchedRoomIds.push(roomId);
+      }
 
       if (unfound && !player.foundClueIds.includes(unfound.id)) {
         player.foundClueIds.push(unfound.id);
@@ -638,6 +642,7 @@ class MatchCoordinator {
 }
 
 export const matchCoordinator = new MatchCoordinator();
+
 
 
 

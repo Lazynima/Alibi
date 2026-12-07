@@ -146,6 +146,7 @@ export interface MatchViewState {
     characterId: string;
     isCulprit: boolean;
     investigationPoints: number;
+    searchedRoomIds?: string[],
     linkTriesRemaining: number;
     unlockedInsights: string[];
     canTamperClue: boolean;
@@ -170,4 +171,5 @@ export interface MatchViewState {
     explanation: string;
   } | null;
 }
+
 

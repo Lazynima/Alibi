@@ -15,6 +15,7 @@ export interface PlayerSlotState {
   characterId: string;
   isCulprit: boolean;
   investigationPoints: number;
+  searchedRoomIds: string[],
   linkTriesRemaining: number;
   foundClueIds: string[];
   sharedClueIds: string[];
@@ -129,6 +130,7 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
             : undefined,
       },
       investigationPoints: isSelf ? p.investigationPoints : undefined,
+      searchedRoomIds: isSelf ? p.searchedRoomIds : undefined,
       sharedClueCount: p.sharedClueIds.length,
       hasSubmittedAccusation: Boolean(p.accusedUserId && p.accusedMethodId && p.accusedClueId),
       isCulprit: isSelf || isReveal ? p.isCulprit : undefined,
@@ -174,6 +176,7 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
       characterId: viewer.characterId,
       isCulprit: viewer.isCulprit,
       investigationPoints: viewer.investigationPoints,
+      searchedRoomIds: viewer.searchedRoomIds,
       linkTriesRemaining: viewer.linkTriesRemaining,
       unlockedInsights: viewer.unlockedInsights,
       canTamperClue: viewer.isCulprit && state.tamperedClueId === null,
@@ -241,3 +244,4 @@ export function computeMatchScores(state: AuthoritativeMatchState): Authoritativ
     ),
   };
 }
+

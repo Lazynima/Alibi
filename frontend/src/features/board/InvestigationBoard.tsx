@@ -66,9 +66,7 @@ export const InvestigationBoard: React.FC<Props> = ({
   const [chatInput, setChatInput] = useState("");
   const [activeTab, setActiveTab] = useState<BoardTab>("ALL");
   const [notebookClues, setNotebookClues] = useState<ClueCard[]>(match.clues);
-  const [searchedRoomIds, setSearchedRoomIds] = useState<string[]>(() =>
-    Array.from(new Set(match.clues.filter((c) => c.isFoundByMe).map((c) => c.roomId)))
-  );
+  const searchedRoomIds = match.me.searchedRoomIds ?? [];
   const [openNodeId, setOpenNodeId] = useState<string | null>(null);
   const [customNotes, setCustomNotes] = useState<Record<string, string>>({});
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([]);
@@ -92,14 +90,6 @@ export const InvestigationBoard: React.FC<Props> = ({
         map.set(incoming.id, existing ? { ...existing, ...incoming } : incoming);
       }
       return Array.from(map.values());
-    });
-
-    setSearchedRoomIds((prev) => {
-      const next = new Set(prev);
-      for (const c of match.clues) {
-        if (c.isFoundByMe) next.add(c.roomId);
-      }
-      return Array.from(next);
     });
   }, [match.clues]);
 
@@ -241,7 +231,7 @@ export const InvestigationBoard: React.FC<Props> = ({
         noirAudio.playSfx("clue");
         const roomId = (body as { roomId?: string } | undefined)?.roomId;
         if (roomId) {
-          setSearchedRoomIds((prev) => (prev.includes(roomId) ? prev : [...prev, roomId]));
+          
         }
       } else if (path === "share-clue") noirAudio.playSfx("share");
       else if (path === "contradict") noirAudio.playSfx("contradiction");
@@ -1136,3 +1126,4 @@ export const InvestigationBoard: React.FC<Props> = ({
     </div>
   );
 };
+
