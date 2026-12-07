@@ -6,6 +6,7 @@ import {
   FastForward,
   Flame,
   Gavel,
+  Link2,
   MapPin,
   MessageSquare,
   Search,
@@ -13,6 +14,7 @@ import {
   Share2,
   ShieldAlert,
   Sparkles,
+  XCircle,
 } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { noirAudio } from "../../lib/sound";
@@ -35,6 +37,9 @@ export const InvestigationBoard: React.FC<Props> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [chatInput, setChatInput] = useState("");
+  const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([]);
+  const [showWrongLinkModal, setShowWrongLinkModal] = useState(false);
+  const [seenLinkId, setSeenLinkId] = useState<string | null>(null);
   const [selectedClueId, setSelectedClueId] = useState<string>("");
   const [targetUserId, setTargetUserId] = useState<string>("");
   const [targetSlot, setTargetSlot] = useState<"9:15" | "9:30" | "9:45">("9:30");
@@ -54,16 +59,58 @@ export const InvestigationBoard: React.FC<Props> = ({
     return () => clearInterval(id);
   }, [match.phaseEndsAt]);
 
+  // Keep chat, contradictions, shared clues & phases live across all players
+  useEffect(() => {
+    if (!match.matchId || !accessToken) return;
+    const poll = window.setInterval(() => {
+      apiFetch<{ state: MatchViewState }>(`/api/game/matches/${match.matchId}`, {
+        token: accessToken,
+      })
+        .then((res) => {
+          onStateUpdated(res.state);
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => clearInterval(poll);
+  }, [match.matchId, accessToken]);
+
+  // Trigger Mismatched Link overlay & SFX when a wrong link attempt arrives
+  useEffect(() => {
+    const linkRes = match.latestLinkResult;
+    if (!linkRes || linkRes.id === seenLinkId) return;
+    setSeenLinkId(linkRes.id);
+    if (!linkRes.isMatch) {
+      noirAudio.playSfx("wrongLink");
+      setShowWrongLinkModal(true);
+    } else {
+      noirAudio.playSfx("clue");
+    }
+  }, [match.latestLinkResult, seenLinkId]);
+
   const mePlayer = match.players.find((p) => p.userId === match.me.userId)!;
+  const activeContradiction = latestContradiction ?? match.latestContradiction ?? null;
+
+  function toggleLinkSelection(clueId: string) {
+    noirAudio.playSfx("click");
+    setSelectedLinkIds((prev) => {
+      if (prev.includes(clueId)) return prev.filter((id) => id !== clueId);
+      if (prev.length >= 2) return [prev[1]!, clueId];
+      return [...prev, clueId];
+    });
+  }
 
   async function runAction(path: string, body?: unknown) {
+    noirAudio.playSfx("click");
     setActionError(null);
     try {
-      const res = await apiFetch<{ state: MatchViewState }>(`/api/game/matches/${match.matchId}/${path}`, {
-        method: "POST",
-        token: accessToken,
-        body,
-      });
+      const res = await apiFetch<{ state: MatchViewState }>(
+        `/api/game/matches/${match.matchId}/${path}`,
+        {
+          method: "POST",
+          token: accessToken,
+          body,
+        }
+      );
       if (path === "investigate") noirAudio.playSfx("clue");
       else if (path === "share-clue") noirAudio.playSfx("share");
       else if (path === "contradict") noirAudio.playSfx("contradiction");
@@ -78,6 +125,60 @@ export const InvestigationBoard: React.FC<Props> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem", marginTop: "1rem" }}>
+      {/* MISMATCHED EVIDENCE LINK OVERLAY */}
+      {showWrongLinkModal && match.latestLinkResult && !match.latestLinkResult.isMatch && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(5, 7, 12, 0.82)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 60,
+            padding: "1rem",
+          }}
+        >
+          <div
+            className="dossier-panel"
+            style={{
+              maxWidth: 460,
+              width: "100%",
+              padding: "1.5rem",
+              border: "1px solid rgba(239, 68, 68, 0.65)",
+              background: "#160d12",
+              borderRadius: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", color: "#fca5a5" }}>
+              <XCircle size={24} />
+              <h3 className="font-display" style={{ margin: 0, fontSize: "1.3rem" }}>
+                MISMATCHED EVIDENCE LINK
+              </h3>
+            </div>
+            <p style={{ margin: "0.75rem 0", fontSize: "0.9rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
+              {match.latestLinkResult.insight}
+            </p>
+            <div className="badge badge-crimson" style={{ marginBottom: "1rem" }}>
+              LINK TRIES REMAINING: {match.me.linkTriesRemaining} / 2
+            </div>
+            <div>
+              <button
+                type="button"
+                className="btn btn-crimson"
+                style={{ width: "100%" }}
+                onClick={() => {
+                  noirAudio.playSfx("click");
+                  setShowWrongLinkModal(false);
+                }}
+              >
+                Dismiss &amp; Re-Examine Clues
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TOP CASE HEADER & PHASE BAR */}
       <div
         className="dossier-panel dossier-panel--amber"
@@ -102,7 +203,7 @@ export const InvestigationBoard: React.FC<Props> = ({
             </span>
           </div>
           <h2 className="font-display" style={{ margin: "0.35rem 0 0.2rem", fontSize: "1.35rem" }}>
-            {match.story.title} â€” You are {mePlayer.character.name} ({mePlayer.character.roleTitle})
+            {match.story.title} — You are {mePlayer.character.name} ({mePlayer.character.roleTitle})
           </h2>
           <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
             {match.story.incidentReport}
@@ -116,19 +217,19 @@ export const InvestigationBoard: React.FC<Props> = ({
         )}
       </div>
 
-      {/* DRAMATIC CONTRADICTION SLAM BANNER */}
-      {latestContradiction && (
+      {/* ALL-PLAYER CONTRADICTION / OBJECTION BANNER */}
+      {activeContradiction && (
         <div className="contradiction-banner" style={{ padding: "1rem 1.35rem", borderRadius: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
             <Flame size={22} color="#fca5a5" />
             <strong className="font-display" style={{ fontSize: "1.15rem", color: "#fff" }}>
-              CONTRADICTION SLAMMED BY {latestContradiction.challengerName.toUpperCase()}!
+              OBJECTION! CONTRADICTION SLAMMED BY {activeContradiction.challengerName.toUpperCase()}!
             </strong>
           </div>
           <p style={{ margin: "0.4rem 0 0", fontSize: "0.92rem", color: "#fee2e2" }}>
-            <strong>{latestContradiction.targetCharacterName}</strong>&apos;s{" "}
-            <span className="font-mono">[{latestContradiction.timeSlot}]</span> alibi was challenged using{" "}
-            <strong>{latestContradiction.clueTitle}</strong>: &ldquo;{latestContradiction.statementNote}&rdquo;
+            <strong>{activeContradiction.targetCharacterName}</strong>&apos;s{" "}
+            <span className="font-mono">[{activeContradiction.timeSlot}]</span> alibi was challenged using{" "}
+            <strong>{activeContradiction.clueTitle}</strong>: &ldquo;{activeContradiction.statementNote}&rdquo;
           </p>
         </div>
       )}
@@ -158,10 +259,10 @@ export const InvestigationBoard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* FINAL CASE REVEAL MODAL / PANEL */}
+      {/* FINAL CASE REVEAL PANEL */}
       {match.phase === "REVEAL" && match.reveal && (
         <div className="dossier-panel dossier-panel--amber" style={{ padding: "1.6rem" }}>
-          <span className="badge badge-crimson">CASE CLOSED â€¢ OFFICIAL BREAKDOWN</span>
+          <span className="badge badge-crimson">CASE CLOSED • OFFICIAL BREAKDOWN</span>
           <h2 className="font-display" style={{ fontSize: "1.7rem", margin: "0.5rem 0" }}>
             The Culprit Was{" "}
             {match.players.find((p) => p.userId === match.reveal!.culpritUserId)?.character.name}!
@@ -205,12 +306,11 @@ export const InvestigationBoard: React.FC<Props> = ({
       <div className="board-layout">
         {/* LEFT COLUMN: FLOOR PLAN, DOSSIER & ALIBI TIMELINE */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
-          {/* PRIVATE DOSSIER CARD */}
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
               <span className="badge badge-amber">YOUR PRIVATE DOSSIER</span>
               <span className="font-mono" style={{ fontSize: "0.82rem", color: "#fbbf24" }}>
-                Investigation Points: {match.me.investigationPoints} / 2
+                Search Pts: {match.me.investigationPoints}/2 • Link Tries: {match.me.linkTriesRemaining}/2
               </span>
             </div>
             <p style={{ margin: "0.65rem 0 0.4rem", fontSize: "0.88rem", color: "var(--text-primary)" }}>
@@ -229,7 +329,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <MapPin size={16} color="#fbbf24" /> CRIME SCENE FLOOR PLAN
               </strong>
               <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                Click a room to spend 1 Investigation Point
+                Click a room to spend 1 Search Pt (clues stay in your notebook)
               </span>
             </div>
 
@@ -290,70 +390,141 @@ export const InvestigationBoard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: CLUE NOTEBOOK, CONTRADICTION SLAM, ACCUSATION & CHAT */}
+        {/* RIGHT COLUMN: PERSISTENT CLUE NOTEBOOK, LINK DEDUCTION, CONTRADICTION & CHAT */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
-          {/* CLUE NOTEBOOK */}
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
               <strong className="font-display">EVIDENCE NOTEBOOK ({match.clues.length})</strong>
-              {match.me.canTamperClue && (
-                <span className="badge badge-crimson">1 CULPRIT TAMPER READY</span>
-              )}
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <span className="badge badge-amber">LINKS: {match.me.linkTriesRemaining}/2</span>
+                {match.me.canTamperClue && (
+                  <span className="badge badge-crimson">1 CULPRIT TAMPER READY</span>
+                )}
+              </div>
             </div>
 
             {match.clues.length === 0 ? (
               <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", margin: "0.75rem 0 0" }}>
-                No clues uncovered yet. Search rooms on the floor plan or wait for teammates to share evidence.
+                No clues uncovered yet. Search rooms on the floor plan—every clue you find stays permanently in this notebook.
               </p>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginTop: "0.75rem" }}>
-                {match.clues.map((clue) => (
-                  <div
-                    key={clue.id}
-                    style={{
-                      padding: "0.75rem",
-                      borderRadius: 10,
-                      background: "var(--bg-elevated)",
-                      border: clue.isShared
-                        ? "1px solid rgba(16, 185, 129, 0.35)"
-                        : "1px solid var(--border-subtle)",
+              <>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginTop: "0.75rem" }}>
+                  {match.clues.map((clue) => {
+                    const isPickedForLink = selectedLinkIds.includes(clue.id);
+                    return (
+                      <div
+                        key={clue.id}
+                        style={{
+                          padding: "0.75rem",
+                          borderRadius: 10,
+                          background: isPickedForLink ? "rgba(245, 158, 11, 0.12)" : "var(--bg-elevated)",
+                          border: isPickedForLink
+                            ? "1px solid var(--accent-amber)"
+                            : clue.isShared
+                              ? "1px solid rgba(16, 185, 129, 0.35)"
+                              : "1px solid var(--border-subtle)",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <strong style={{ fontSize: "0.88rem" }}>{clue.title}</strong>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <span className="badge badge-amber">{clue.forensicTag}</span>
+                            <span className={`badge ${clue.isShared ? "badge-emerald" : "badge-crimson"}`}>
+                              {clue.isShared ? <Eye size={11} /> : <EyeOff size={11} />}
+                              {clue.isShared ? "SHARED" : "PRIVATE"}
+                            </span>
+                          </div>
+                        </div>
+                        <p style={{ margin: "0.4rem 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                          {clue.summary}
+                        </p>
+                        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className={`btn ${isPickedForLink ? "btn-amber" : "btn-ghost"}`}
+                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
+                            onClick={() => toggleLinkSelection(clue.id)}
+                          >
+                            <Link2 size={13} /> {isPickedForLink ? "Selected to Link" : "Pick to Link"}
+                          </button>
+
+                          {!clue.isShared && clue.isFoundByMe && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
+                              onClick={() => runAction("share-clue", { clueId: clue.id })}
+                            >
+                              <Share2 size={13} /> Pin to Shared Board
+                            </button>
+                          )}
+
+                          {match.me.canTamperClue && (
+                            <button
+                              type="button"
+                              className="btn btn-crimson"
+                              style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
+                              onClick={() => runAction("tamper", { clueId: clue.id })}
+                            >
+                              <Sparkles size={13} /> Forge / Smudge Clue
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* EVIDENCE LINK DEDUCTION BAR */}
+                <div
+                  style={{
+                    marginTop: "0.85rem",
+                    paddingTop: "0.75rem",
+                    borderTop: "1px solid var(--border-subtle)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.6rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                    Selected for Link: <strong>{selectedLinkIds.length} / 2</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-amber"
+                    style={{ padding: "0.45rem 0.8rem", fontSize: "0.8rem" }}
+                    disabled={selectedLinkIds.length !== 2 || match.me.linkTriesRemaining <= 0}
+                    onClick={() => {
+                      const [clueAId, clueBId] = selectedLinkIds;
+                      setSelectedLinkIds([]);
+                      runAction("link", { clueAId, clueBId });
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <strong style={{ fontSize: "0.88rem" }}>{clue.title}</strong>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <span className="badge badge-amber">{clue.forensicTag}</span>
-                        <span className={`badge ${clue.isShared ? "badge-emerald" : "badge-crimson"}`}>
-                          {clue.isShared ? <Eye size={11} /> : <EyeOff size={11} />}
-                          {clue.isShared ? "SHARED" : "PRIVATE"}
-                        </span>
-                      </div>
-                    </div>
-                    <p style={{ margin: "0.4rem 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                      {clue.summary}
-                    </p>
-                    <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
-                      {!clue.isShared && clue.isFoundByMe && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
-                          onClick={() => runAction("share-clue", { clueId: clue.id })}
-                        >
-                          <Share2 size={13} /> Pin to Shared Board
-                        </button>
-                      )}
-                      {match.me.canTamperClue && (
-                        <button
-                          type="button"
-                          className="btn btn-crimson"
-                          style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
-                          onClick={() => runAction("tamper", { clueId: clue.id })}
-                        >
-                          <Sparkles size={13} /> Forge / Smudge Clue
-                        </button>
-                      )}
-                    </div>
+                    <Link2 size={14} /> Link Selected Clues ({match.me.linkTriesRemaining} left)
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* UNLOCKED DEDUCTION INSIGHTS FROM VALID LINKS */}
+            {match.me.unlockedInsights.length > 0 && (
+              <div style={{ marginTop: "0.85rem", display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                {match.me.unlockedInsights.map((ins, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      padding: "0.65rem 0.8rem",
+                      borderRadius: 8,
+                      background: "rgba(16, 185, 129, 0.12)",
+                      border: "1px solid rgba(16, 185, 129, 0.4)",
+                      fontSize: "0.8rem",
+                      color: "#a7f3d0",
+                    }}
+                  >
+                    {ins}
                   </div>
                 ))}
               </div>
@@ -371,7 +542,10 @@ export const InvestigationBoard: React.FC<Props> = ({
                   <select
                     className="input-field"
                     value={targetUserId}
-                    onChange={(e) => setTargetUserId(e.target.value)}
+                    onChange={(e) => {
+                      noirAudio.playSfx("click");
+                      setTargetUserId(e.target.value);
+                    }}
                   >
                     <option value="">Target Suspect...</option>
                     {match.players
@@ -386,7 +560,10 @@ export const InvestigationBoard: React.FC<Props> = ({
                   <select
                     className="input-field font-mono"
                     value={targetSlot}
-                    onChange={(e) => setTargetSlot(e.target.value as "9:15" | "9:30" | "9:45")}
+                    onChange={(e) => {
+                      noirAudio.playSfx("click");
+                      setTargetSlot(e.target.value as "9:15" | "9:30" | "9:45");
+                    }}
                   >
                     <option value="9:15">9:15 Alibi</option>
                     <option value="9:30">9:30 Alibi</option>
@@ -397,7 +574,10 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <select
                   className="input-field"
                   value={selectedClueId}
-                  onChange={(e) => setSelectedClueId(e.target.value)}
+                  onChange={(e) => {
+                    noirAudio.playSfx("click");
+                    setSelectedClueId(e.target.value);
+                  }}
                 >
                   <option value="">Select Proof Clue Card...</option>
                   {match.clues.map((c) => (
@@ -444,7 +624,10 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <select
                   className="input-field"
                   value={accuseUserId}
-                  onChange={(e) => setAccuseUserId(e.target.value)}
+                  onChange={(e) => {
+                    noirAudio.playSfx("click");
+                    setAccuseUserId(e.target.value);
+                  }}
                 >
                   <option value="">1. WHO is the Culprit?</option>
                   {match.players.map((p) => (
@@ -457,7 +640,10 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <select
                   className="input-field"
                   value={accuseMethodId}
-                  onChange={(e) => setAccuseMethodId(e.target.value)}
+                  onChange={(e) => {
+                    noirAudio.playSfx("click");
+                    setAccuseMethodId(e.target.value);
+                  }}
                 >
                   <option value="">2. HOW did they do it?</option>
                   {match.story.methods.map((m) => (
@@ -470,7 +656,10 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <select
                   className="input-field"
                   value={accuseClueId}
-                  onChange={(e) => setAccuseClueId(e.target.value)}
+                  onChange={(e) => {
+                    noirAudio.playSfx("click");
+                    setAccuseClueId(e.target.value);
+                  }}
                 >
                   <option value="">3. WHICH CLUE proves it?</option>
                   {match.clues.map((c) => (
@@ -498,7 +687,7 @@ export const InvestigationBoard: React.FC<Props> = ({
             </div>
           )}
 
-                    {/* PERSISTENT CONTRADICTION CASE LOG */}
+          {/* PERSISTENT CONTRADICTION CASE LOG */}
           {match.contradictions.length > 0 && (
             <div className="dossier-panel" style={{ padding: "1.2rem" }}>
               <strong className="font-display" style={{ color: "#fca5a5" }}>
@@ -585,5 +774,3 @@ export const InvestigationBoard: React.FC<Props> = ({
     </div>
   );
 };
-
-

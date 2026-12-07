@@ -1,4 +1,4 @@
-import { getStoryPack, StoryClue, StoryPack } from "../../data/stories.js";
+﻿import { getStoryPack, StoryClue, StoryPack } from "../../data/stories.js";
 
 export type MatchPhase =
   | "BRIEFING"
@@ -15,8 +15,10 @@ export interface PlayerSlotState {
   characterId: string;
   isCulprit: boolean;
   investigationPoints: number;
+  linkTriesRemaining: number;
   foundClueIds: string[];
   sharedClueIds: string[];
+  unlockedInsights: string[];
   accusedUserId: string | null;
   accusedMethodId: string | null;
   accusedClueId: string | null;
@@ -33,6 +35,16 @@ export interface ContradictionEvent {
   clueId: string;
   clueTitle: string;
   statementNote: string;
+  createdAt: string;
+}
+
+export interface LinkAttemptResult {
+  id: string;
+  userId: string;
+  clueAId: string;
+  clueBId: string;
+  isMatch: boolean;
+  insight: string;
   createdAt: string;
 }
 
@@ -57,16 +69,10 @@ export interface AuthoritativeMatchState {
   twistRevealed: boolean;
   players: PlayerSlotState[];
   contradictions: ContradictionEvent[];
+  latestLinkResult: LinkAttemptResult | null;
   messages: ChatMessage[];
 }
 
-/**
- * ASYMMETRIC SERIALIZER (Zero-Leak Security Boundary)
- * Builds a tailored view for `viewerUserId`.
- * - Never reveals `isCulprit` or `culpritUserId` before `REVEAL`.
- * - Never reveals unsearched room clues to a player who hasn't found them (unless shared on the board).
- * - Never reveals other players' private petty secrets before `REVEAL`.
- */
 export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUserId: string) {
   const story: StoryPack = getStoryPack(state.storyId);
   const viewer = state.players.find((p) => p.userId === viewerUserId);
@@ -89,8 +95,7 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
       timestampHint: clue.timestampHint,
       isShared: allSharedClueIds.has(clue.id),
       isFoundByMe: viewer.foundClueIds.includes(clue.id),
-      // Only expose tamper flag to the Culprit or during final Reveal
-      wasTampered: (viewer.isCulprit || isReveal) ? state.tamperedClueId === clue.id : undefined,
+      wasTampered: viewer.isCulprit || isReveal ? state.tamperedClueId === clue.id : undefined,
     };
   };
 
@@ -111,7 +116,6 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
         roleTitle: char.roleTitle,
         color: char.color,
         alibiTimeline: char.alibiTimeline,
-        // Private witness snippet & secret only visible to self (or at Reveal)
         witnessSnippet: isSelf || isReveal ? char.witnessSnippet : undefined,
         secretNote:
           isSelf || isReveal
@@ -123,7 +127,6 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
       investigationPoints: isSelf ? p.investigationPoints : undefined,
       sharedClueCount: p.sharedClueIds.length,
       hasSubmittedAccusation: Boolean(p.accusedUserId && p.accusedMethodId && p.accusedClueId),
-      // Strictly hidden until REVEAL (except self knows their own role)
       isCulprit: isSelf || isReveal ? p.isCulprit : undefined,
       score: isReveal ? p.score : undefined,
       accusation: isReveal
@@ -167,6 +170,8 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
       characterId: viewer.characterId,
       isCulprit: viewer.isCulprit,
       investigationPoints: viewer.investigationPoints,
+      linkTriesRemaining: viewer.linkTriesRemaining,
+      unlockedInsights: viewer.unlockedInsights,
       canTamperClue: viewer.isCulprit && state.tamperedClueId === null,
       tamperedClueId: viewer.isCulprit ? state.tamperedClueId : null,
       myAccusation: {
@@ -178,14 +183,16 @@ export function serializeMatchForPlayer(state: AuthoritativeMatchState, viewerUs
     players: playersView,
     clues: accessibleClues,
     contradictions: state.contradictions,
+    latestContradiction: state.contradictions[state.contradictions.length - 1] ?? null,
+    latestLinkResult:
+      state.latestLinkResult && state.latestLinkResult.userId === viewerUserId
+        ? state.latestLinkResult
+        : null,
     messages: state.messages,
     reveal: canonicalSolution,
   };
 }
 
-/**
- * Deterministic scoring engine executed atomically when a match enters REVEAL.
- */
 export function computeMatchScores(state: AuthoritativeMatchState): AuthoritativeMatchState {
   const story = getStoryPack(state.storyId);
   const culprit = state.players.find((p) => p.isCulprit);
@@ -197,7 +204,7 @@ export function computeMatchScores(state: AuthoritativeMatchState): Authoritativ
 
   const updatedPlayers = state.players.map((player) => {
     if (player.isCulprit) {
-      return player; // Computed after counting fooled detectives
+      return player;
     }
 
     let score = 0;
@@ -217,7 +224,6 @@ export function computeMatchScores(state: AuthoritativeMatchState): Authoritativ
     };
   });
 
-  // Culprit score scales with how many detectives failed to identify them
   const culpritScore =
     totalDetectives > 0
       ? Math.round((fooledDetectives / totalDetectives) * 80) + (state.tamperedClueId ? 20 : 0)

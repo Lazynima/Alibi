@@ -1,4 +1,4 @@
-import { Router } from "express";
+﻿import { Router } from "express";
 import { Server as SocketServer } from "socket.io";
 import { z } from "zod";
 import { listStorySummaries } from "../../data/stories.js";
@@ -17,6 +17,11 @@ const InvestigateSchema = z.object({
 
 const ClueActionSchema = z.object({
   clueId: z.string().min(1),
+});
+
+const LinkCluesSchema = z.object({
+  clueAId: z.string().min(1),
+  clueBId: z.string().min(1),
 });
 
 const ContradictionSchema = z.object({
@@ -172,6 +177,27 @@ export function createGameRouter(io?: SocketServer): Router {
     }
   });
 
+    router.post("/matches/:matchId/link", requireAuth, async (req: AuthenticatedRequest, res) => {
+    const parsed = LinkCluesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: "INVALID_INPUT" } });
+      return;
+    }
+    try {
+      const match = await matchCoordinator.linkEvidence(
+        String(req.params.matchId),
+        req.user!.sub,
+        parsed.data.clueAId,
+        parsed.data.clueBId
+      );
+      broadcastMatchUpdate(io, match.matchId);
+      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "LINK_FAILED";
+      res.status(400).json({ error: { code: message } });
+    }
+  });
+
   router.post("/matches/:matchId/share-clue", requireAuth, async (req: AuthenticatedRequest, res) => {
     const parsed = ClueActionSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -292,3 +318,4 @@ export function createGameRouter(io?: SocketServer): Router {
 
   return router;
 }
+

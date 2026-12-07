@@ -19,12 +19,12 @@ export const App: React.FC = () => {
   const [musicOn, setMusicOn] = useState<boolean>(noirAudio.isMusicEnabled());
 
   useEffect(() => {
-    if (accessToken && musicOn && !muted) {
+    if (musicOn && !muted) {
       noirAudio.startMusic();
     } else {
       noirAudio.stopMusic();
     }
-  }, [accessToken, musicOn, muted]);
+  }, [musicOn, muted]);
 
   useEffect(() => {
     if (!accessToken) {
@@ -39,7 +39,7 @@ export const App: React.FC = () => {
 
     s.on("connect", () => {
       if (room?.inviteCode) {
-        s.emit("room:subscribe", room.inviteCode);
+        s.emit("room:subscribe", room.inviteCode.toUpperCase());
       }
       if (match?.matchId) {
         s.emit("match:subscribe", match.matchId);
@@ -80,7 +80,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (socket && room?.inviteCode) {
-      socket.emit("room:subscribe", room.inviteCode);
+      socket.emit("room:subscribe", room.inviteCode.toUpperCase());
     }
   }, [socket, room?.inviteCode]);
 
@@ -110,6 +110,12 @@ export const App: React.FC = () => {
       socket.emit("match:subscribe", match.matchId);
     }
   }, [socket, match?.matchId]);
+
+  function handleSubscribeRoom(inviteCode: string) {
+    if (socket && inviteCode) {
+      socket.emit("room:subscribe", inviteCode.toUpperCase());
+    }
+  }
 
   async function handleLogout() {
     noirAudio.stopMusic();
@@ -169,9 +175,8 @@ export const App: React.FC = () => {
             className={`btn ${musicOn && !muted ? "btn-amber" : "btn-ghost"}`}
             style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem" }}
             onClick={handleToggleMusic}
-            title="Toggle ambient investigation pulse"
           >
-            <Music size={14} /> {musicOn && !muted ? "Ambience On" : "Ambience Off"}
+            <Music size={14} /> {musicOn && !muted ? "Music On" : "Music Off"}
           </button>
 
           <button
@@ -179,10 +184,9 @@ export const App: React.FC = () => {
             className="btn btn-ghost"
             style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem" }}
             onClick={handleToggleMute}
-            title="Mute or unmute all sound effects & ambience"
           >
             {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-            {muted ? "Muted" : "Audio On"}
+            {muted ? "Muted" : "Sound On"}
           </button>
 
           <span style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>
@@ -211,6 +215,7 @@ export const App: React.FC = () => {
           accessToken={accessToken}
           room={room}
           onRoomUpdated={setRoom}
+          onSubscribeRoom={handleSubscribeRoom}
           onMatchStarted={async (matchId) => {
             const res = await apiFetch<{ state: MatchViewState }>(`/api/game/matches/${matchId}`, {
               token: accessToken,

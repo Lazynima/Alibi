@@ -136,6 +136,17 @@ export const STORY_PACKS: Record<string, StoryPack> = {
     ],
     clues: [
       {
+        id: "clue-dressing-room-2",
+        roomId: "dressing-room",
+        title: "Half-Burned Opera Program",
+        summary: "Singed program page near the vanity with 9:30 PM intermission notes—proving the decanter was poured during the break.",
+        forensicTag: "TIMELINE",
+        timestampHint: "9:30 PM",
+        implicatesCharacterId: "stage-manager",
+        isRedHerring: false,
+        tamperedSummary: "Charred paper scrap near the vanity; timestamp smudged.",
+      },
+      {
         id: "clue-rosin-vial",
         roomId: "prop-vault",
         title: "Rosin-Dusted Toxin Vial",
@@ -260,6 +271,17 @@ export const STORY_PACKS: Record<string, StoryPack> = {
     ],
     clues: [
       {
+        id: "clue-dining-glass",
+        roomId: "dining-car",
+        title: "Chipped Champagne Coupe",
+        summary: "Coupe left beside the sealed bulkhead at 9:30 PM—confirming the bulkhead lock timing.",
+        forensicTag: "TIMELINE",
+        timestampHint: "9:30 PM",
+        implicatesCharacterId: "diplomat",
+        isRedHerring: false,
+        tamperedSummary: "Glass fragment near the bulkhead; unclear when left.",
+      },
+      {
         id: "clue-wax-seal",
         roomId: "observation-deck",
         title: "Broken Signet Wax Seal",
@@ -383,6 +405,17 @@ export const STORY_PACKS: Record<string, StoryPack> = {
       },
     ],
     clues: [
+      {
+        id: "clue-comms-log",
+        roomId: "comms-deck",
+        title: "Pressure Drop Telemetry Spike",
+        summary: "Console spike logged at 9:30 PM—matching the 15-minute delay before the 9:45 PM alarm.",
+        forensicTag: "TELEMETRY",
+        timestampHint: "9:30 PM",
+        implicatesCharacterId: "engineer",
+        isRedHerring: false,
+        tamperedSummary: "Partial console log; spike timestamp partially masked.",
+      },
       {
         id: "clue-mist-condensation",
         roomId: "cryo-bay",
@@ -524,6 +557,17 @@ export const STORY_PACKS: Record<string, StoryPack> = {
     ],
     clues: [
       {
+        id: "clue-study-cigar",
+        roomId: "manor-study",
+        title: "Warm Cigar Ash by Safe",
+        summary: "Fresh ash beside the Study safe at 9:30 PM—proving someone entered before the 9:45 PM surge.",
+        forensicTag: "TIMELINE",
+        timestampHint: "9:30 PM",
+        implicatesCharacterId: "solicitor",
+        isRedHerring: false,
+        tamperedSummary: "Cold ash tray near the desk; age uncertain.",
+      },
+      {
         id: "clue-ink-blot",
         roomId: "manor-study",
         title: "Turquoise Solicitor Ink Blot",
@@ -650,3 +694,4 @@ export function listStorySummaries() {
     maxPlayers: pack.characters.length,
   }));
 }
+

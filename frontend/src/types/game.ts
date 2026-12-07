@@ -1,4 +1,4 @@
-export type MatchPhase =
+﻿export type MatchPhase =
   | "BRIEFING"
   | "INVESTIGATION"
   | "INTERROGATION"
@@ -96,6 +96,16 @@ export interface ContradictionEvent {
   createdAt: string;
 }
 
+export interface LinkAttemptResult {
+  id: string;
+  userId: string;
+  clueAId: string;
+  clueBId: string;
+  isMatch: boolean;
+  insight: string;
+  createdAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   userId: string;
@@ -132,6 +142,8 @@ export interface MatchViewState {
     characterId: string;
     isCulprit: boolean;
     investigationPoints: number;
+    linkTriesRemaining: number;
+    unlockedInsights: string[];
     canTamperClue: boolean;
     tamperedClueId: string | null;
     myAccusation: {
@@ -143,6 +155,8 @@ export interface MatchViewState {
   players: MatchPlayerView[];
   clues: ClueCard[];
   contradictions: ContradictionEvent[];
+  latestContradiction?: ContradictionEvent | null;
+  latestLinkResult?: LinkAttemptResult | null;
   messages: ChatMessage[];
   reveal: {
     culpritUserId: string;

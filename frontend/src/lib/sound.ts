@@ -1,4 +1,4 @@
-﻿type SfxKind = "clue" | "share" | "contradiction" | "twist" | "accuse" | "reveal";
+﻿type SfxKind = "click" | "click" | "clue" | "share" | "contradiction" | "twist" | "accuse" | "reveal" | "wrongLink" | "wrongLink";
 
 class NoirAudioEngine {
   private ctx: AudioContext | null = null;
@@ -6,6 +6,7 @@ class NoirAudioEngine {
   private stepIndex = 0;
   private muted = false;
   private musicEnabled = true;
+  private gestureBound = false;
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === "undefined") return null;
@@ -16,6 +17,23 @@ class NoirAudioEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
+
+    if (!this.gestureBound) {
+      this.gestureBound = true;
+      const unlock = () => {
+        if (this.muted) return;
+        this.ensureContext();
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+        if (this.musicEnabled && this.musicTimer === null) {
+          this.startMusic();
+        }
+      };
+      window.addEventListener("pointerdown", unlock, { passive: true });
+      window.addEventListener("keydown", unlock, { passive: true });
+    }
+
     if (this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
@@ -49,33 +67,63 @@ class NoirAudioEngine {
     return this.musicEnabled;
   }
 
+  /**
+   * Calm, warm mystery motif using smooth sine + soft triangle waves
+   * (zero harsh sawtooth buzz, zero noise static, zero radio crackle).
+   */
   public startMusic(): void {
     if (this.muted || !this.musicEnabled || this.musicTimer !== null) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const notes = [73.42, 110.0, 174.61, 164.81];
+    const bassNotes = [73.42, 73.42, 65.41, 55.0]; // D2, D2, C2, A1
+    const melodyNotes = [293.66, 349.23, 440.0, 329.63, 293.66, 261.63, 220.0, 277.18];
 
-    this.musicTimer = window.setInterval(() => {
+    const tick = () => {
       if (this.muted || !this.musicEnabled || !this.ctx || this.ctx.state !== "running") return;
       const now = this.ctx.currentTime;
-      const freq = notes[this.stepIndex % notes.length]!;
+      const step = this.stepIndex;
       this.stepIndex += 1;
 
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, now);
+      // Soft warm bass every 4 steps
+      if (step % 4 === 0) {
+        const bFreq = bassNotes[Math.floor(step / 4) % bassNotes.length]!;
+        const bassOsc = ctx.createOscillator();
+        const bassGain = ctx.createGain();
+        bassOsc.type = "sine";
+        bassOsc.frequency.setValueAtTime(bFreq, now);
 
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.024, now + 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+        bassGain.gain.setValueAtTime(0.0001, now);
+        bassGain.gain.linearRampToValueAtTime(0.08, now + 0.35);
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.7);
 
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 1.4);
-    }, 1500);
+        bassOsc.connect(bassGain);
+        bassGain.connect(ctx.destination);
+        bassOsc.start(now);
+        bassOsc.stop(now + 2.75);
+      }
+
+      // Gentle mystery pluck/bell note every 2 steps
+      if (step % 2 === 0) {
+        const mFreq = melodyNotes[Math.floor(step / 2) % melodyNotes.length]!;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(mFreq, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.055, now + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      }
+    };
+
+    tick();
+    this.musicTimer = window.setInterval(tick, 700);
   }
 
   public stopMusic(): void {
@@ -90,48 +138,70 @@ class NoirAudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    const tone = (freq: number, duration: number, type: OscillatorType, volume: number, delay = 0) => {
+    const softTone = (
+      freq: number,
+      duration: number,
+      type: OscillatorType,
+      volume: number,
+      delay = 0
+    ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now + delay);
       gain.gain.setValueAtTime(0.0001, now + delay);
-      gain.gain.exponentialRampToValueAtTime(volume, now + delay + 0.02);
+      gain.gain.linearRampToValueAtTime(volume, now + delay + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now + delay);
-      osc.stop(now + delay + duration + 0.02);
+      osc.stop(now + delay + duration + 0.03);
     };
 
     switch (kind) {
+      case "click":
+        softTone(620, 0.045, "sine", 0.035, 0);
+        break;
+      case "wrongLink":
+        softTone(165, 0.22, "triangle", 0.085, 0);
+        softTone(130.81, 0.28, "triangle", 0.085, 0.11);
+        break;
+      case "click":
+        softTone(620, 0.045, "sine", 0.035, 0);
+        break;
+      case "wrongLink":
+        softTone(165, 0.22, "triangle", 0.085, 0);
+        softTone(130.81, 0.28, "triangle", 0.085, 0.11);
+        break;
       case "clue":
-        tone(523.25, 0.14, "sine", 0.06, 0);
-        tone(659.25, 0.18, "sine", 0.06, 0.09);
+        softTone(523.25, 0.2, "sine", 0.07, 0);
+        softTone(659.25, 0.25, "sine", 0.07, 0.1);
         break;
       case "share":
-        tone(440, 0.12, "triangle", 0.05, 0);
-        tone(587.33, 0.16, "triangle", 0.05, 0.07);
+        softTone(440.0, 0.18, "sine", 0.06, 0);
+        softTone(554.37, 0.22, "sine", 0.06, 0.09);
         break;
       case "contradiction":
-        tone(196.0, 0.16, "sawtooth", 0.08, 0);
-        tone(146.83, 0.28, "sawtooth", 0.08, 0.12);
+        softTone(220.0, 0.22, "triangle", 0.09, 0);
+        softTone(174.61, 0.3, "triangle", 0.09, 0.12);
         break;
       case "twist":
-        tone(311.13, 0.18, "triangle", 0.06, 0);
-        tone(277.18, 0.24, "triangle", 0.06, 0.15);
+        softTone(329.63, 0.22, "sine", 0.07, 0);
+        softTone(293.66, 0.28, "sine", 0.07, 0.15);
         break;
       case "accuse":
-        tone(392.0, 0.14, "square", 0.04, 0);
-        tone(523.25, 0.2, "square", 0.04, 0.1);
+        softTone(392.0, 0.18, "triangle", 0.07, 0);
+        softTone(493.88, 0.24, "triangle", 0.07, 0.1);
         break;
       case "reveal":
-        tone(293.66, 0.2, "triangle", 0.06, 0);
-        tone(369.99, 0.2, "triangle", 0.06, 0.14);
-        tone(440.0, 0.35, "triangle", 0.06, 0.28);
+        softTone(293.66, 0.24, "sine", 0.07, 0);
+        softTone(369.99, 0.24, "sine", 0.07, 0.14);
+        softTone(440.0, 0.36, "sine", 0.07, 0.28);
         break;
     }
   }
 }
 
 export const noirAudio = new NoirAudioEngine();
+
+

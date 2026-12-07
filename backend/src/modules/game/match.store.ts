@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+﻿import crypto from "node:crypto";
 import { getStoryPack } from "../../data/stories.js";
 import {
   AuthoritativeMatchState,
@@ -40,11 +40,6 @@ const PHASE_ORDER: MatchPhase[] = [
   "REVEAL",
 ];
 
-/**
- * In-memory authoritative state store with per-match mutex locks so concurrent
- * investigation clicks, tamper actions, and phase transitions are strictly serialized.
- * Syncs cleanly with PostgreSQL persistence when DATABASE_URL is active.
- */
 class MatchCoordinator {
   private roomsByCode = new Map<string, LobbyRoomState>();
   private matchesById = new Map<string, AuthoritativeMatchState>();
@@ -74,7 +69,10 @@ class MatchCoordinator {
     return this.roomsByCode.has(code) ? this.generateInviteCode() : code;
   }
 
-  createRoom(host: { userId: string; displayName: string; avatarSeed: string }, storyId = "opera-house"): LobbyRoomState {
+  createRoom(
+    host: { userId: string; displayName: string; avatarSeed: string },
+    storyId = "opera-house"
+  ): LobbyRoomState {
     const inviteCode = this.generateInviteCode();
     const room: LobbyRoomState = {
       roomId: crypto.randomUUID(),
@@ -152,7 +150,11 @@ class MatchCoordinator {
     });
   }
 
-  async startMatch(inviteCode: string, hostUserId: string, forcedCulpritIndex?: number): Promise<AuthoritativeMatchState> {
+  async startMatch(
+    inviteCode: string,
+    hostUserId: string,
+    forcedCulpritIndex?: number
+  ): Promise<AuthoritativeMatchState> {
     const code = inviteCode.trim().toUpperCase();
     return this.withLock(`room:${code}`, () => {
       const room = this.roomsByCode.get(code);
@@ -174,8 +176,10 @@ class MatchCoordinator {
         characterId: shuffledChars[idx]!.id,
         isCulprit: idx === culpritIndex,
         investigationPoints: 2,
+        linkTriesRemaining: 2,
         foundClueIds: [],
         sharedClueIds: [],
+        unlockedInsights: [],
         accusedUserId: null,
         accusedMethodId: null,
         accusedClueId: null,
@@ -194,6 +198,7 @@ class MatchCoordinator {
         twistRevealed: false,
         players,
         contradictions: [],
+        latestLinkResult: null,
         messages: [],
       };
 
@@ -208,7 +213,11 @@ class MatchCoordinator {
     return this.matchesById.get(matchId);
   }
 
-  async investigateRoom(matchId: string, userId: string, roomId: string): Promise<AuthoritativeMatchState> {
+  async investigateRoom(
+    matchId: string,
+    userId: string,
+    roomId: string
+  ): Promise<AuthoritativeMatchState> {
     return this.withLock(`match:${matchId}`, () => {
       const match = this.matchesById.get(matchId);
       if (!match) throw new Error("MATCH_NOT_FOUND");
@@ -226,7 +235,6 @@ class MatchCoordinator {
       const roomExists = story.rooms.some((r) => r.id === roomId);
       if (!roomExists) throw new Error("INVALID_ROOM_ID");
 
-      // Find an unfound clue in this room (prioritizing clues that match active players in the lobby)
       const activeCharacterIds = new Set(match.players.map((p) => p.characterId));
       const roomClues = story.clues.filter(
         (c) => c.roomId === roomId && activeCharacterIds.has(c.implicatesCharacterId)
@@ -240,6 +248,68 @@ class MatchCoordinator {
       if (unfound && !player.foundClueIds.includes(unfound.id)) {
         player.foundClueIds.push(unfound.id);
       }
+
+      return match;
+    });
+  }
+
+  async linkEvidence(
+    matchId: string,
+    userId: string,
+    clueAId: string,
+    clueBId: string
+  ): Promise<AuthoritativeMatchState> {
+    return this.withLock(`match:${matchId}`, () => {
+      const match = this.matchesById.get(matchId);
+      if (!match) throw new Error("MATCH_NOT_FOUND");
+      const player = match.players.find((p) => p.userId === userId);
+      if (!player) throw new Error("NOT_A_PARTICIPANT");
+      if (player.linkTriesRemaining <= 0) {
+        throw new Error("NO_LINK_TRIES_LEFT");
+      }
+      if (!clueAId || !clueBId || clueAId === clueBId) {
+        throw new Error("SELECT_TWO_DISTINCT_CLUES");
+      }
+
+      const story = getStoryPack(match.storyId);
+      const clueA = story.clues.find((c) => c.id === clueAId);
+      const clueB = story.clues.find((c) => c.id === clueBId);
+      if (!clueA || !clueB) throw new Error("INVALID_CLUE_ID");
+
+      const allShared = new Set(match.players.flatMap((p) => p.sharedClueIds));
+      const hasA = player.foundClueIds.includes(clueA.id) || allShared.has(clueA.id);
+      const hasB = player.foundClueIds.includes(clueB.id) || allShared.has(clueB.id);
+      if (!hasA || !hasB) throw new Error("CLUE_NOT_ACCESSIBLE");
+
+      player.linkTriesRemaining -= 1;
+
+      const sameSuspect = clueA.implicatesCharacterId === clueB.implicatesCharacterId;
+      const bothCriticalTime =
+        clueA.timestampHint === story.midpointTwist.crucialTimeSlot &&
+        clueB.timestampHint === story.midpointTwist.crucialTimeSlot;
+
+      const isMatch = sameSuspect || bothCriticalTime;
+      const implicatedChar = story.characters.find((c) => c.id === clueA.implicatesCharacterId);
+
+      const insightText = isMatch
+        ? sameSuspect
+          ? `LINK VERIFIED (${clueA.title} + ${clueB.title}): Both point to ${implicatedChar?.name ?? "the same suspect"} around ${clueA.timestampHint}—check their claimed alibi for that slot!`
+          : `LINK VERIFIED (${clueA.title} + ${clueB.title}): Both anchor to the ${story.midpointTwist.crucialTimeSlot} window (${story.midpointTwist.headline}). Compare every suspect's ${story.midpointTwist.crucialTimeSlot} alibi against it.`
+        : `MISMATCHED LINK: ${clueA.title} and ${clueB.title} do not corroborate each other. Try pairing clues that share a suspect or timeline anchor.`;
+
+      if (isMatch && !player.unlockedInsights.includes(insightText)) {
+        player.unlockedInsights.push(insightText);
+      }
+
+      match.latestLinkResult = {
+        id: crypto.randomUUID(),
+        userId,
+        clueAId,
+        clueBId,
+        isMatch,
+        insight: insightText,
+        createdAt: new Date().toISOString(),
+      };
 
       return match;
     });
@@ -301,7 +371,6 @@ class MatchCoordinator {
         throw new Error("CLUE_NOT_ACCESSIBLE");
       }
 
-      // Automatically reveal the clue on the shared board if it was still private
       if (!challenger.sharedClueIds.includes(clueId) && challenger.foundClueIds.includes(clueId)) {
         challenger.sharedClueIds.push(clueId);
       }
@@ -395,7 +464,6 @@ class MatchCoordinator {
       player.accusedMethodId = payload.accusedMethodId;
       player.accusedClueId = payload.accusedClueId;
 
-      // Auto-advance to REVEAL once all players lock in their Case Theory
       const everyoneSubmitted = match.players.every(
         (p) => p.accusedUserId && p.accusedMethodId && p.accusedClueId
       );
