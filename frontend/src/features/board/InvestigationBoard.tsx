@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -48,6 +49,12 @@ interface BoardNodeItem {
   clue?: ClueCard;
 }
 
+const OBJECTION_PRESETS = [
+  "Physical evidence places you at the scene during this exact time!",
+  "Eyewitness testimony contradicts where you claimed to be!",
+  "The forensic toxin timing proves you had access during this window!",
+];
+
 export const InvestigationBoard: React.FC<Props> = ({
   match,
   accessToken,
@@ -59,6 +66,9 @@ export const InvestigationBoard: React.FC<Props> = ({
   const [chatInput, setChatInput] = useState("");
   const [activeTab, setActiveTab] = useState<BoardTab>("ALL");
   const [notebookClues, setNotebookClues] = useState<ClueCard[]>(match.clues);
+  const [searchedRoomIds, setSearchedRoomIds] = useState<string[]>(() =>
+    Array.from(new Set(match.clues.filter((c) => c.isFoundByMe).map((c) => c.roomId)))
+  );
   const [openNodeId, setOpenNodeId] = useState<string | null>(null);
   const [customNotes, setCustomNotes] = useState<Record<string, string>>({});
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([]);
@@ -82,6 +92,14 @@ export const InvestigationBoard: React.FC<Props> = ({
         map.set(incoming.id, existing ? { ...existing, ...incoming } : incoming);
       }
       return Array.from(map.values());
+    });
+
+    setSearchedRoomIds((prev) => {
+      const next = new Set(prev);
+      for (const c of match.clues) {
+        if (c.isFoundByMe) next.add(c.roomId);
+      }
+      return Array.from(next);
     });
   }, [match.clues]);
 
@@ -126,8 +144,8 @@ export const InvestigationBoard: React.FC<Props> = ({
 
   const mePlayer = match.players.find((p) => p.userId === match.me.userId)!;
   const activeContradiction = latestContradiction ?? match.latestContradiction ?? null;
+  const targetPlayer = match.players.find((p) => p.userId === targetUserId) ?? null;
 
-  // Build unified Detective Board items: Scene Clues + Suspect Alibis + Witness Snippet + Mid-Game Twist
   const allBoardItems = useMemo<BoardNodeItem[]>(() => {
     const items: BoardNodeItem[] = [];
 
@@ -219,8 +237,13 @@ export const InvestigationBoard: React.FC<Props> = ({
           body,
         }
       );
-      if (path === "investigate") noirAudio.playSfx("clue");
-      else if (path === "share-clue") noirAudio.playSfx("share");
+      if (path === "investigate") {
+        noirAudio.playSfx("clue");
+        const roomId = (body as { roomId?: string } | undefined)?.roomId;
+        if (roomId) {
+          setSearchedRoomIds((prev) => (prev.includes(roomId) ? prev : [...prev, roomId]));
+        }
+      } else if (path === "share-clue") noirAudio.playSfx("share");
       else if (path === "contradict") noirAudio.playSfx("contradiction");
       else if (path === "accuse") noirAudio.playSfx("accuse");
       else if (res.state.phase === "TWIST") noirAudio.playSfx("twist");
@@ -233,7 +256,7 @@ export const InvestigationBoard: React.FC<Props> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem", marginTop: "1rem" }}>
-      {/* MISMATCHED EVIDENCE LINK OVERLAY */}
+      {/* IN-CHARACTER DETECTIVE INNER MONOLOGUE MODAL FOR FAILED LINK */}
       {showWrongLinkModal && match.latestLinkResult && !match.latestLinkResult.isMatch && (
         <div
           style={{
@@ -253,36 +276,42 @@ export const InvestigationBoard: React.FC<Props> = ({
               maxWidth: 460,
               width: "100%",
               padding: "1.5rem",
-              border: "1px solid rgba(239, 68, 68, 0.65)",
-              background: "#160d12",
+              border: "1px solid rgba(250, 204, 21, 0.45)",
+              background: "#141218",
               borderRadius: 14,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", color: "#fca5a5" }}>
-              <XCircle size={24} />
-              <h3 className="font-display" style={{ margin: 0, fontSize: "1.3rem" }}>
-                NO CONNECTION FOUND
+            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", color: "#fde047" }}>
+              <XCircle size={23} />
+              <h3 className="font-display" style={{ margin: 0, fontSize: "1.25rem" }}>
+                {mePlayer.character.name}&apos;s Thought...
               </h3>
             </div>
-            <p style={{ margin: "0.75rem 0", fontSize: "0.9rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
-              {match.latestLinkResult.insight}
+            <p
+              style={{
+                margin: "0.85rem 0",
+                fontSize: "0.95rem",
+                fontStyle: "italic",
+                color: "var(--text-primary)",
+                lineHeight: 1.55,
+              }}
+            >
+              &ldquo;{match.latestLinkResult.insight}&rdquo;
             </p>
             <div className="badge badge-crimson" style={{ marginBottom: "1rem" }}>
               LINK ATTEMPTS LEFT: {match.me.linkTriesRemaining} / 2
             </div>
-            <div>
-              <button
-                type="button"
-                className="btn btn-crimson"
-                style={{ width: "100%" }}
-                onClick={() => {
-                  noirAudio.playSfx("click");
-                  setShowWrongLinkModal(false);
-                }}
-              >
-                Dismiss &amp; Re-Examine Board
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn btn-amber"
+              style={{ width: "100%" }}
+              onClick={() => {
+                noirAudio.playSfx("click");
+                setShowWrongLinkModal(false);
+              }}
+            >
+              Keep Investigating
+            </button>
           </div>
         </div>
       )}
@@ -331,12 +360,12 @@ export const InvestigationBoard: React.FC<Props> = ({
           <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
             <Flame size={22} color="#fca5a5" />
             <strong className="font-display" style={{ fontSize: "1.15rem", color: "#fff" }}>
-              OBJECTION! CONTRADICTION SLAMMED BY {activeContradiction.challengerName.toUpperCase()}!
+              OBJECTION! {activeContradiction.challengerName.toUpperCase()} CHALLENGED{" "}
+              {activeContradiction.targetCharacterName.toUpperCase()}!
             </strong>
           </div>
           <p style={{ margin: "0.4rem 0 0", fontSize: "0.92rem", color: "#fee2e2" }}>
-            <strong>{activeContradiction.targetCharacterName}</strong>&apos;s{" "}
-            <span className="font-mono">[{activeContradiction.timeSlot}]</span> alibi was challenged using{" "}
+            Claimed <span className="font-mono">[{activeContradiction.timeSlot}]</span> alibi was confronted with{" "}
             <strong>{activeContradiction.clueTitle}</strong>: &ldquo;{activeContradiction.statementNote}&rdquo;
           </p>
         </div>
@@ -430,36 +459,57 @@ export const InvestigationBoard: React.FC<Props> = ({
             </p>
           </div>
 
-          {/* INTERACTIVE 2D CRIME SCENE FLOOR PLAN */}
+          {/* INTERACTIVE 2D CRIME SCENE FLOOR PLAN WITH SEARCHED ROOM HIGHLIGHT */}
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", flexWrap: "wrap", gap: 6 }}>
               <strong className="font-display" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <MapPin size={16} color="#fbbf24" /> CRIME SCENE FLOOR PLAN
               </strong>
-              <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                Search rooms to add physical clues to your Detective Board
+              <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                Searched rooms glow green ({searchedRoomIds.length} / {match.story.rooms.length} checked)
               </span>
             </div>
 
             <div className="floorplan-canvas">
-              {match.story.rooms.map((room) => (
-                <button
-                  key={room.id}
-                  type="button"
-                  className="room-node"
-                  style={{ left: `${room.x}%`, top: `${room.y}%` }}
-                  disabled={match.me.investigationPoints <= 0 || match.phase === "REVEAL"}
-                  onClick={() => runAction("investigate", { roomId: room.id })}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong style={{ fontSize: "0.8rem", color: "#fbbf24" }}>{room.name}</strong>
-                    <Search size={12} color="#9ca3af" />
-                  </div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginTop: 2 }}>
-                    {room.subtitle}
-                  </div>
-                </button>
-              ))}
+              {match.story.rooms.map((room) => {
+                const isSearched = searchedRoomIds.includes(room.id);
+                return (
+                  <button
+                    key={room.id}
+                    type="button"
+                    className="room-node"
+                    style={{
+                      left: `${room.x}%`,
+                      top: `${room.y}%`,
+                      border: isSearched
+                        ? "2px solid #10b981"
+                        : "1px solid rgba(250, 204, 21, 0.35)",
+                      boxShadow: isSearched
+                        ? "0 0 16px rgba(16, 185, 129, 0.38)"
+                        : undefined,
+                      background: isSearched
+                        ? "rgba(6, 78, 59, 0.45)"
+                        : undefined,
+                    }}
+                    disabled={match.me.investigationPoints <= 0 || match.phase === "REVEAL"}
+                    onClick={() => runAction("investigate", { roomId: room.id })}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                      <strong style={{ fontSize: "0.8rem", color: isSearched ? "#6ee7b7" : "#fbbf24" }}>
+                        {room.name}
+                      </strong>
+                      {isSearched ? (
+                        <CheckCircle2 size={13} color="#34d399" />
+                      ) : (
+                        <Search size={12} color="#9ca3af" />
+                      )}
+                    </div>
+                    <div style={{ fontSize: "0.7rem", color: isSearched ? "#a7f3d0" : "var(--text-secondary)", marginTop: 2 }}>
+                      {isSearched ? "SEARCHED • EVIDENCE LOGGED" : room.subtitle}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -498,7 +548,7 @@ export const InvestigationBoard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: FULL DETECTIVE DEDUCTION BOARD (CLUES + ALIBIS + WITNESS + TWIST) */}
+        {/* RIGHT COLUMN: DETECTIVE DEDUCTION BOARD, CROSS-EXAMINATION & CHAT */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
@@ -514,8 +564,8 @@ export const InvestigationBoard: React.FC<Props> = ({
             </div>
 
             <p style={{ margin: "0.45rem 0 0", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-              Cross-link any 2 items across <strong>Scene Clues</strong>, <strong>Suspect Alibis</strong>, your{" "}
-              <strong>Witness Memory</strong>, or the <strong>Mid-Game Twist</strong>. Only 2 link tries per match—wrong pairs burn a try!
+              Pick any 2 items across <strong>Scene Clues</strong>, <strong>Suspect Alibis</strong>, your{" "}
+              <strong>Witness Memory</strong>, or the <strong>Mid-Game Twist</strong> to test if they connect.
             </p>
 
             {/* 2 VISUAL EVIDENCE CHOOSING SLOTS */}
@@ -538,7 +588,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                     )}
                   </div>
                   <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotOneItem ? "#fef08a" : "var(--text-secondary)" }}>
-                    {slotOneItem ? slotOneItem.title : "Pick clue, alibi, witness or twist..."}
+                    {slotOneItem ? slotOneItem.title : "Select any clue, alibi, witness or twist..."}
                   </div>
                 </div>
 
@@ -559,12 +609,11 @@ export const InvestigationBoard: React.FC<Props> = ({
                     )}
                   </div>
                   <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotTwoItem ? "#fef08a" : "var(--text-secondary)" }}>
-                    {slotTwoItem ? slotTwoItem.title : "Pick second item to connect..."}
+                    {slotTwoItem ? slotTwoItem.title : "Select second item to test connection..."}
                   </div>
                 </div>
               </div>
 
-              {/* LINK SUBMIT BAR */}
               <div
                 style={{
                   marginTop: "0.65rem",
@@ -589,7 +638,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                     runAction("link", { clueAId, clueBId });
                   }}
                 >
-                  <Link2 size={14} /> Test Deduction Link ({match.me.linkTriesRemaining} Tries Left)
+                  <Link2 size={14} /> Connect &amp; Deduce ({match.me.linkTriesRemaining} Tries Left)
                 </button>
               </div>
             </div>
@@ -800,13 +849,22 @@ export const InvestigationBoard: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* SLAM CONTRADICTION PANEL */}
+          {/* INTERACTIVE CROSS-EXAMINATION / CHALLENGE ALIBI PANEL */}
           {notebookClues.length > 0 && match.phase !== "REVEAL" && (
             <div className="dossier-panel" style={{ padding: "1.2rem" }}>
-              <strong className="font-display" style={{ color: "#fca5a5" }}>
-                SLAM A CONTRADICTION
-              </strong>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", marginTop: "0.7rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                <strong className="font-display" style={{ color: "#fca5a5", display: "flex", alignItems: "center", gap: 6 }}>
+                  <Flame size={16} color="#f87171" /> CROSS-EXAMINE &amp; EXPOSE ALIBI LIE
+                </strong>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                  Broadcasts proof to all players
+                </span>
+              </div>
+              <p style={{ margin: "0.35rem 0 0.7rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                Caught a suspect lying about where they were? Pick the suspect, the time slot, and the clue that exposes them to alert the entire table.
+              </p>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
                 <div className="grid-2">
                   <select
                     className="input-field"
@@ -816,7 +874,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                       setTargetUserId(e.target.value);
                     }}
                   >
-                    <option value="">Target Suspect...</option>
+                    <option value="">1. Pick Suspect to Challenge...</option>
                     {match.players
                       .filter((p) => p.userId !== match.me.userId)
                       .map((p) => (
@@ -834,11 +892,28 @@ export const InvestigationBoard: React.FC<Props> = ({
                       setTargetSlot(e.target.value as "9:15" | "9:30" | "9:45");
                     }}
                   >
-                    <option value="9:15">9:15 Alibi</option>
-                    <option value="9:30">9:30 Alibi</option>
-                    <option value="9:45">9:45 Alibi</option>
+                    <option value="9:15">2. Time Slot: 9:15</option>
+                    <option value="9:30">2. Time Slot: 9:30</option>
+                    <option value="9:45">2. Time Slot: 9:45</option>
                   </select>
                 </div>
+
+                {/* LIVE PREVIEW OF SUSPECT'S CLAIMED ALIBI */}
+                {targetPlayer && (
+                  <div
+                    style={{
+                      padding: "0.6rem 0.75rem",
+                      borderRadius: 8,
+                      background: "rgba(239, 68, 68, 0.09)",
+                      border: "1px dashed rgba(248, 113, 113, 0.45)",
+                      fontSize: "0.8rem",
+                      color: "#fecaca",
+                    }}
+                  >
+                    <strong>{targetPlayer.character.name}&apos;s [{targetSlot}] Claim:</strong>{" "}
+                    &ldquo;{targetPlayer.character.alibiTimeline[targetSlot]}&rdquo;
+                  </div>
+                )}
 
                 <select
                   className="input-field"
@@ -848,17 +923,35 @@ export const InvestigationBoard: React.FC<Props> = ({
                     setSelectedClueId(e.target.value);
                   }}
                 >
-                  <option value="">Select Proof Clue Card...</option>
+                  <option value="">3. Pick Evidence That Disproves It...</option>
                   {notebookClues.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.title}
+                      {c.title} ({c.timestampHint})
                     </option>
                   ))}
                 </select>
 
+                {/* 1-CLICK OBJECTION PRESETS */}
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  {OBJECTION_PRESETS.map((preset, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ padding: "0.28rem 0.55rem", fontSize: "0.72rem" }}
+                      onClick={() => {
+                        noirAudio.playSfx("click");
+                        setContradictionNote(preset);
+                      }}
+                    >
+                      + {preset.slice(0, 34)}...
+                    </button>
+                  ))}
+                </div>
+
                 <input
                   className="input-field"
-                  placeholder="Why does this break their alibi?"
+                  placeholder="Or write your own accusation point..."
                   value={contradictionNote}
                   onChange={(e) => setContradictionNote(e.target.value)}
                 />
@@ -877,7 +970,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                     setContradictionNote("");
                   }}
                 >
-                  <Flame size={15} /> OBJECT! CONTRADICTION
+                  <Flame size={15} /> PRESENT PROOF &amp; EXPOSE LIE
                 </button>
               </div>
             </div>
@@ -960,7 +1053,7 @@ export const InvestigationBoard: React.FC<Props> = ({
           {match.contradictions.length > 0 && (
             <div className="dossier-panel" style={{ padding: "1.2rem" }}>
               <strong className="font-display" style={{ color: "#fca5a5" }}>
-                CONTRADICTION CASE LOG ({match.contradictions.length})
+                EXPOSED ALIBI LIES ({match.contradictions.length})
               </strong>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginTop: "0.7rem" }}>
                 {match.contradictions.map((c) => (
@@ -975,7 +1068,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                     }}
                   >
                     <div>
-                      <strong>{c.challengerName}</strong> challenged{" "}
+                      <strong>{c.challengerName}</strong> exposed{" "}
                       <strong>{c.targetCharacterName}</strong>{" "}
                       <span className="font-mono">[{c.timeSlot}]</span> with{" "}
                       <span style={{ color: "#fbbf24" }}>{c.clueTitle}</span>
