@@ -59,4 +59,4 @@ Open http://localhost:5173 in multiple browser tabs to test locally, or play dir
 
 ## 📄 Copyright
 
-Copyright (c) 2026 Mohamed Amine Najem. All rights reserved.
+Copyright (c) 2026 ENIMA THE DUDE. All rights reserved.
