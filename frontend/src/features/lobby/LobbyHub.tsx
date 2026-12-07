@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { BookOpen, CheckCircle2, Copy, Play, ShieldAlert, Users } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { LobbyRoom, StorySummary } from "../../types/game";
@@ -10,6 +10,7 @@ interface Props {
   room: LobbyRoom | null;
   onRoomUpdated: (room: LobbyRoom) => void;
   onMatchStarted: (matchId: string) => void;
+  onSubscribeRoom?: (inviteCode: string) => void;
 }
 
 export const LobbyHub: React.FC<Props> = ({
@@ -18,6 +19,7 @@ export const LobbyHub: React.FC<Props> = ({
   room,
   onRoomUpdated,
   onMatchStarted,
+  onSubscribeRoom,
 }) => {
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [selectedStoryId, setSelectedStoryId] = useState("opera-house");
@@ -40,6 +42,7 @@ export const LobbyHub: React.FC<Props> = ({
         body: { storyId: selectedStoryId, avatarSeed: user.avatarSeed },
       });
       onRoomUpdated(res.room);
+      onSubscribeRoom?.(res.room.inviteCode);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create room");
     }
@@ -58,6 +61,7 @@ export const LobbyHub: React.FC<Props> = ({
         }
       );
       onRoomUpdated(res.room);
+      onSubscribeRoom?.(res.room.inviteCode);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid room code");
     }

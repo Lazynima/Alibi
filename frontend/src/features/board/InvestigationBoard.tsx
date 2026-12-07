@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Eye,
@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { apiFetch } from "../../lib/api";
+import { noirAudio } from "../../lib/sound";
 import { ContradictionEvent, MatchViewState } from "../../types/game";
 
 interface Props {
@@ -63,6 +64,12 @@ export const InvestigationBoard: React.FC<Props> = ({
         token: accessToken,
         body,
       });
+      if (path === "investigate") noirAudio.playSfx("clue");
+      else if (path === "share-clue") noirAudio.playSfx("share");
+      else if (path === "contradict") noirAudio.playSfx("contradiction");
+      else if (path === "accuse") noirAudio.playSfx("accuse");
+      else if (res.state.phase === "TWIST") noirAudio.playSfx("twist");
+      else if (res.state.phase === "REVEAL") noirAudio.playSfx("reveal");
       onStateUpdated(res.state);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Action failed");
@@ -95,7 +102,7 @@ export const InvestigationBoard: React.FC<Props> = ({
             </span>
           </div>
           <h2 className="font-display" style={{ margin: "0.35rem 0 0.2rem", fontSize: "1.35rem" }}>
-            {match.story.title} — You are {mePlayer.character.name} ({mePlayer.character.roleTitle})
+            {match.story.title} â€” You are {mePlayer.character.name} ({mePlayer.character.roleTitle})
           </h2>
           <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
             {match.story.incidentReport}
@@ -154,7 +161,7 @@ export const InvestigationBoard: React.FC<Props> = ({
       {/* FINAL CASE REVEAL MODAL / PANEL */}
       {match.phase === "REVEAL" && match.reveal && (
         <div className="dossier-panel dossier-panel--amber" style={{ padding: "1.6rem" }}>
-          <span className="badge badge-crimson">CASE CLOSED • OFFICIAL BREAKDOWN</span>
+          <span className="badge badge-crimson">CASE CLOSED â€¢ OFFICIAL BREAKDOWN</span>
           <h2 className="font-display" style={{ fontSize: "1.7rem", margin: "0.5rem 0" }}>
             The Culprit Was{" "}
             {match.players.find((p) => p.userId === match.reveal!.culpritUserId)?.character.name}!
@@ -491,6 +498,39 @@ export const InvestigationBoard: React.FC<Props> = ({
             </div>
           )}
 
+                    {/* PERSISTENT CONTRADICTION CASE LOG */}
+          {match.contradictions.length > 0 && (
+            <div className="dossier-panel" style={{ padding: "1.2rem" }}>
+              <strong className="font-display" style={{ color: "#fca5a5" }}>
+                CONTRADICTION CASE LOG ({match.contradictions.length})
+              </strong>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginTop: "0.7rem" }}>
+                {match.contradictions.map((c) => (
+                  <div
+                    key={c.id}
+                    style={{
+                      padding: "0.65rem 0.8rem",
+                      borderRadius: 8,
+                      background: "rgba(239, 68, 68, 0.1)",
+                      border: "1px solid rgba(239, 68, 68, 0.3)",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    <div>
+                      <strong>{c.challengerName}</strong> challenged{" "}
+                      <strong>{c.targetCharacterName}</strong>{" "}
+                      <span className="font-mono">[{c.timeSlot}]</span> with{" "}
+                      <span style={{ color: "#fbbf24" }}>{c.clueTitle}</span>
+                    </div>
+                    <div style={{ color: "var(--text-secondary)", marginTop: 3 }}>
+                      &ldquo;{c.statementNote}&rdquo;
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* IN-GAME INTERROGATION LOG */}
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
             <strong className="font-display" style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -545,3 +585,5 @@ export const InvestigationBoard: React.FC<Props> = ({
     </div>
   );
 };
+
+

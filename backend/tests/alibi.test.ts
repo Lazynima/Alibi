@@ -1,9 +1,15 @@
-import request from "supertest";
+﻿import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { STORY_PACKS, validateAllStories } from "../src/data/stories.js";
 
-describe("ALIBI — Auth, Asymmetric Security & Deterministic Mystery Engine", () => {
+describe("ALIBI — Auth, Asymmetric Security, Story Integrity & Deterministic Mystery Engine", () => {
   const app = createApp();
+
+  it("validates all story packs have zero loopholes, broken references, or mislinked culprits", () => {
+    expect(() => validateAllStories(STORY_PACKS)).not.toThrow();
+    expect(Object.keys(STORY_PACKS).length).toBeGreaterThanOrEqual(3);
+  });
 
   it("enforces refresh token rotation and revokes entire family on replay", async () => {
     const agent = request.agent(app);
@@ -16,7 +22,6 @@ describe("ALIBI — Auth, Asymmetric Security & Deterministic Mystery Engine", (
     expect(reg.status).toBe(201);
     const firstCsrf = reg.body.csrfToken;
 
-    // Duplicate case-variant email must be rejected
     const dup = await request(app).post("/api/auth/register").send({
       email: "detective.enima@example.com",
       displayName: "Clone",
@@ -24,25 +29,22 @@ describe("ALIBI — Auth, Asymmetric Security & Deterministic Mystery Engine", (
     });
     expect(dup.status).toBe(409);
 
-    // Capture first refresh cookie before rotating
     const setCookieHeader = reg.headers["set-cookie"] as unknown as string[];
     const initialRefreshCookie = setCookieHeader.find((c) => c.startsWith("alibi_refresh="))!;
+    const initialCsrfCookie = setCookieHeader.find((c) => c.startsWith("alibi_csrf="))!;
 
-    // Rotate once -> succeeds
     const rot1 = await agent.post("/api/auth/refresh").set("x-csrf-token", firstCsrf).send();
     expect(rot1.status).toBe(200);
     const secondCsrf = rot1.body.csrfToken;
 
-    // Replay the OLD refresh cookie -> triggers family revocation
     const replay = await request(app)
       .post("/api/auth/refresh")
-      .set("Cookie", [initialRefreshCookie])
+      .set("Cookie", [initialRefreshCookie, initialCsrfCookie])
       .set("x-csrf-token", firstCsrf)
       .send();
     expect(replay.status).toBe(401);
     expect(replay.body.error.code).toBe("REFRESH_REPLAY_DETECTED");
 
-    // Subsequent refresh with the newer token in that family is now revoked
     const afterReplay = await agent.post("/api/auth/refresh").set("x-csrf-token", secondCsrf).send();
     expect(afterReplay.status).toBe(401);
   });
@@ -75,7 +77,6 @@ describe("ALIBI — Auth, Asymmetric Security & Deterministic Mystery Engine", (
     expect(startRes.status).toBe(201);
     const matchId = startRes.body.state.matchId;
 
-    // Verify asymmetric leak protection: each player sees ONLY their own secretNote and isCulprit flag
     const views = await Promise.all(
       [p1, p2, p3].map((p) =>
         request(app)
@@ -93,7 +94,6 @@ describe("ALIBI — Auth, Asymmetric Security & Deterministic Mystery Engine", (
       expect(visibleSecrets).toHaveLength(1);
     }
 
-    // Concurrency test: fire 4 parallel investigation requests for P1; only 2 may succeed
     const invAttempts = await Promise.all([
       request(app)
         .post(`/api/game/matches/${matchId}/investigate`)
