@@ -1,8 +1,7 @@
-import cookieParser from "cookie-parser";
+﻿import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import { Server as SocketServer } from "socket.io";
 import { env } from "./config/env.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createGameRouter } from "./modules/game/game.routes.js";
@@ -29,3 +28,4 @@ export function createApp(io?: SocketServer) {
 
   return app;
 }
+

@@ -1,5 +1,4 @@
 ﻿import { Router } from "express";
-import { Server as SocketServer } from "socket.io";
 import { z } from "zod";
 import { listStorySummaries } from "../../data/stories.js";
 import { AuthenticatedRequest, requireAuth } from "../../middleware/auth.middleware.js";
@@ -46,7 +45,7 @@ function broadcastMatchUpdate(io: SocketServer | undefined, matchId: string) {
   const match = matchCoordinator.getMatch(matchId);
   if (!match) return;
   for (const player of match.players) {
-    io.to(`user:${player.userId}`).emit("match:state", serializeMatchForPlayer(match, player.userId));
+    // HTTP polling active);
   }
 }
 
@@ -318,4 +317,5 @@ export function createGameRouter(io?: SocketServer): Router {
 
   return router;
 }
+
 
