@@ -4,7 +4,7 @@ import { io, Socket } from "socket.io-client";
 import { AuthLanding, SessionUser } from "./features/auth/AuthLanding";
 import { InvestigationBoard } from "./features/board/InvestigationBoard";
 import { LobbyHub } from "./features/lobby/LobbyHub";
-import { apiFetch } from "./lib/api";
+import { API_BASE_URL, apiFetch } from "./lib/api";
 import { noirAudio } from "./lib/sound";
 import { ContradictionEvent, LobbyRoom, MatchViewState } from "./types/game";
 
@@ -33,7 +33,7 @@ export const App: React.FC = () => {
       return;
     }
 
-    const s = io({
+    const s = io(API_BASE_URL, {
       auth: { token: accessToken },
     });
 
@@ -227,3 +227,4 @@ export const App: React.FC = () => {
     </div>
   );
 };
+
