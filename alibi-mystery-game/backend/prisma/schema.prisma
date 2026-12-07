@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomStatus {
+  LOBBY
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum MatchPhase {
+  BRIEFING
+  INVESTIGATION
+  INTERROGATION
+  TWIST
+  ACCUSATION
+  REVEAL
+}
+
+model User {
+  id              String   @id @default(uuid()) @db.Uuid
+  emailNormalized String?  @unique @map("email_normalized")
+  displayName     String   @map("display_name") @db.VarChar(50)
+  passwordHash    String?  @map("password_hash")
+  isGuest         Boolean  @default(false) @map("is_guest")
+  avatarSeed      String   @default("detective-01") @map("avatar_seed")
+  detectiveRating Int      @default(1000) @map("detective_rating")
+  culpritRating   Int      @default(1000) @map("culprit_rating")
+  casesPlayed     Int      @default(0) @map("cases_played")
+  casesSolved     Int      @default(0) @map("cases_solved")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  refreshTokens   RefreshToken[]
+  hostedRooms     Room[]
+  participations  MatchParticipant[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  usedAt       DateTime? @map("used_at")
+  revokedAt    DateTime? @map("revoked_at")
+  expiresAt    DateTime  @map("expires_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model Room {
+  id         String     @id @default(uuid()) @db.Uuid
+  inviteCode String     @unique @map("invite_code") @db.VarChar(8)
+  hostUserId String     @map("host_user_id") @db.Uuid
+  storyId    String     @default("opera-house") @map("story_id")
+  status     RoomStatus @default(LOBBY)
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  host    User    @relation(fields: [hostUserId], references: [id], onDelete: Restrict)
+  matches Match[]
+
+  @@map("rooms")
+}
+
+model Match {
+  id                 String     @id @default(uuid()) @db.Uuid
+  roomId             String     @map("room_id") @db.Uuid
+  storyId            String     @map("story_id")
+  phase              MatchPhase @default(BRIEFING)
+  culpritUserId      String     @map("culprit_user_id") @db.Uuid
+  tamperedClueId     String?    @map("tampered_clue_id")
+  twistRevealed      Boolean    @default(false) @map("twist_revealed")
+  phaseEndsAt        DateTime   @map("phase_ends_at")
+  stateSnapshotJson  Json       @map("state_snapshot_json")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  completedAt        DateTime?  @map("completed_at")
+
+  room         Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  participants MatchParticipant[]
+
+  @@index([roomId])
+  @@map("matches")
+}
+
+model MatchParticipant {
+  id                  String   @id @default(uuid()) @db.Uuid
+  matchId             String   @map("match_id") @db.Uuid
+  userId              String   @map("user_id") @db.Uuid
+  characterId         String   @map("character_id")
+  isCulprit           Boolean  @default(false) @map("is_culprit")
+  investigationPoints Int      @default(2) @map("investigation_points")
+  foundClueIds        String[] @default([]) @map("found_clue_ids")
+  sharedClueIds       String[] @default([]) @map("shared_clue_ids")
+  accusedUserId       String?  @map("accused_user_id") @db.Uuid
+  accusedMethodId     String?  @map("accused_method_id")
+  accusedClueId       String?  @map("accused_clue_id")
+  score               Int      @default(0)
+  ratingDelta         Int      @default(0) @map("rating_delta")
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([matchId, userId])
+  @@unique([matchId, characterId])
+  @@map("match_participants")
+}
