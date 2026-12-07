@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/features/auth/authlanding.tsx","./src/features/board/investigationboard.tsx","./src/features/lobby/lobbyhub.tsx","./src/lib/api.ts","./src/lib/sound.ts","./src/types/game.ts"],"version":"5.9.3"}
