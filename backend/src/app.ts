@@ -24,7 +24,7 @@ export function createApp() {
   });
 
   app.use("/api/auth", createAuthRouter());
-  app.use("/api/matches", createGameRouter());
+  app.use("/api/game", createGameRouter());
 
   return app;
 }
