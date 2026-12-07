@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg-obsidian: #0a0b0e;
   --bg-surface: #12141b;
   --bg-card: #181b24;
@@ -232,4 +232,49 @@ body {
   .grid-2 {
     grid-template-columns: 1fr;
   }
+}
+
+@keyframes clueSelectPop {
+  0% {
+    transform: scale(0.985);
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.55);
+  }
+  55% {
+    transform: scale(1.012);
+    box-shadow: 0 0 0 7px rgba(250, 204, 21, 0.14);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.24);
+  }
+}
+
+.evidence-card {
+  padding: 0.8rem;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.evidence-card--selected {
+  background: rgba(250, 204, 21, 0.12);
+  border: 2px solid #facc15;
+  animation: clueSelectPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.link-slot-box {
+  flex: 1;
+  min-width: 150px;
+  padding: 0.65rem 0.75rem;
+  border-radius: 9px;
+  background: rgba(11, 13, 18, 0.75);
+  border: 1px dashed rgba(250, 204, 21, 0.35);
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.link-slot-box--filled {
+  border: 1.5px solid #facc15;
+  background: rgba(250, 204, 21, 0.11);
+  animation: clueSelectPop 0.24s ease forwards;
 }

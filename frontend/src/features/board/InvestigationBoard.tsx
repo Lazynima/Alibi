@@ -1,6 +1,8 @@
 ﻿import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FastForward,
@@ -9,16 +11,18 @@ import {
   Link2,
   MapPin,
   MessageSquare,
+  NotebookPen,
   Search,
   Send,
   Share2,
   ShieldAlert,
   Sparkles,
+  X,
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { noirAudio } from "../../lib/sound";
-import { ContradictionEvent, MatchViewState } from "../../types/game";
+import { ClueCard, ContradictionEvent, MatchViewState } from "../../types/game";
 
 interface Props {
   match: MatchViewState;
@@ -37,6 +41,9 @@ export const InvestigationBoard: React.FC<Props> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [chatInput, setChatInput] = useState("");
+  const [notebookClues, setNotebookClues] = useState<ClueCard[]>(match.clues);
+  const [openClueId, setOpenClueId] = useState<string | null>(null);
+  const [customNotes, setCustomNotes] = useState<Record<string, string>>({});
   const [selectedLinkIds, setSelectedLinkIds] = useState<string[]>([]);
   const [showWrongLinkModal, setShowWrongLinkModal] = useState(false);
   const [seenLinkId, setSeenLinkId] = useState<string | null>(null);
@@ -49,6 +56,19 @@ export const InvestigationBoard: React.FC<Props> = ({
   const [accuseClueId, setAccuseClueId] = useState(match.me.myAccusation.accusedClueId ?? "");
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Merge incoming clues into persistent notebook so previously found evidence never disappears
+  useEffect(() => {
+    setNotebookClues((prev) => {
+      const map = new Map<string, ClueCard>();
+      for (const item of prev) map.set(item.id, item);
+      for (const incoming of match.clues) {
+        const existing = map.get(incoming.id);
+        map.set(incoming.id, existing ? { ...existing, ...incoming } : incoming);
+      }
+      return Array.from(map.values());
+    });
+  }, [match.clues]);
+
   useEffect(() => {
     const tick = () => {
       const diff = Math.max(0, Math.floor((new Date(match.phaseEndsAt).getTime() - Date.now()) / 1000));
@@ -59,7 +79,6 @@ export const InvestigationBoard: React.FC<Props> = ({
     return () => clearInterval(id);
   }, [match.phaseEndsAt]);
 
-  // Keep chat, contradictions, shared clues & phases live across all players
   useEffect(() => {
     if (!match.matchId || !accessToken) return;
     const poll = window.setInterval(() => {
@@ -74,7 +93,6 @@ export const InvestigationBoard: React.FC<Props> = ({
     return () => clearInterval(poll);
   }, [match.matchId, accessToken]);
 
-  // Trigger Mismatched Link overlay & SFX when a wrong link attempt arrives
   useEffect(() => {
     const linkRes = match.latestLinkResult;
     if (!linkRes || linkRes.id === seenLinkId) return;
@@ -89,6 +107,13 @@ export const InvestigationBoard: React.FC<Props> = ({
 
   const mePlayer = match.players.find((p) => p.userId === match.me.userId)!;
   const activeContradiction = latestContradiction ?? match.latestContradiction ?? null;
+  const slotOneClue = notebookClues.find((c) => c.id === selectedLinkIds[0]) ?? null;
+  const slotTwoClue = notebookClues.find((c) => c.id === selectedLinkIds[1]) ?? null;
+
+  function handleToggleOpenClue(clueId: string) {
+    noirAudio.playSfx("click");
+    setOpenClueId((prev) => (prev === clueId ? null : clueId));
+  }
 
   function toggleLinkSelection(clueId: string) {
     noirAudio.playSfx("click");
@@ -131,7 +156,7 @@ export const InvestigationBoard: React.FC<Props> = ({
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(5, 7, 12, 0.82)",
+            background: "rgba(5, 7, 12, 0.84)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -329,7 +354,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                 <MapPin size={16} color="#fbbf24" /> CRIME SCENE FLOOR PLAN
               </strong>
               <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                Click a room to spend 1 Search Pt (clues stay in your notebook)
+                Click a room to collect evidence into your permanent notebook
               </span>
             </div>
 
@@ -390,11 +415,13 @@ export const InvestigationBoard: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: PERSISTENT CLUE NOTEBOOK, LINK DEDUCTION, CONTRADICTION & CHAT */}
+        {/* RIGHT COLUMN: PERSISTENT EVIDENCE NOTEBOOK, 2-SLOT LINK BENCH, CONTRADICTION & CHAT */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
           <div className="dossier-panel" style={{ padding: "1.2rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <strong className="font-display">EVIDENCE NOTEBOOK ({match.clues.length})</strong>
+              <strong className="font-display" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <NotebookPen size={16} color="#facc15" /> EVIDENCE NOTEBOOK ({notebookClues.length})
+              </strong>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <span className="badge badge-amber">LINKS: {match.me.linkTriesRemaining}/2</span>
                 {match.me.canTamperClue && (
@@ -403,32 +430,111 @@ export const InvestigationBoard: React.FC<Props> = ({
               </div>
             </div>
 
-            {match.clues.length === 0 ? (
-              <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", margin: "0.75rem 0 0" }}>
-                No clues uncovered yet. Search rooms on the floor plan—every clue you find stays permanently in this notebook.
+            {/* 2 VISUAL EVIDENCE CHOOSING SLOTS */}
+            <div style={{ marginTop: "0.8rem" }}>
+              <div style={{ fontSize: "0.75rem", color: "#fde047", marginBottom: "0.45rem", fontWeight: 600 }}>
+                EVIDENCE LINK SLOTS (SELECT 2 TO TEST CONNECTION)
+              </div>
+              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                <div className={`link-slot-box ${slotOneClue ? "link-slot-box--filled" : ""}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="font-mono" style={{ fontSize: "0.72rem", color: "#facc15" }}>
+                      SLOT 01
+                    </span>
+                    {slotOneClue && (
+                      <button
+                        type="button"
+                        onClick={() => toggleLinkSelection(slotOneClue.id)}
+                        style={{ background: "none", border: "none", color: "#fde047", cursor: "pointer", padding: 0 }}
+                        title="Remove from Slot 01"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotOneClue ? "#fef08a" : "var(--text-secondary)" }}>
+                    {slotOneClue ? slotOneClue.title : "Pick first clue..."}
+                  </div>
+                </div>
+
+                <div className={`link-slot-box ${slotTwoClue ? "link-slot-box--filled" : ""}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="font-mono" style={{ fontSize: "0.72rem", color: "#facc15" }}>
+                      SLOT 02
+                    </span>
+                    {slotTwoClue && (
+                      <button
+                        type="button"
+                        onClick={() => toggleLinkSelection(slotTwoClue.id)}
+                        style={{ background: "none", border: "none", color: "#fde047", cursor: "pointer", padding: 0 }}
+                        title="Remove from Slot 02"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, marginTop: 3, color: slotTwoClue ? "#fef08a" : "var(--text-secondary)" }}>
+                    {slotTwoClue ? slotTwoClue.title : "Pick second clue..."}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {notebookClues.length === 0 ? (
+              <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", margin: "0.8rem 0 0" }}>
+                No evidence collected yet. Click any room on the floor plan—every clue stays permanently in your notebook.
               </p>
             ) : (
               <>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginTop: "0.75rem" }}>
-                  {match.clues.map((clue) => {
-                    const isPickedForLink = selectedLinkIds.includes(clue.id);
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginTop: "0.8rem" }}>
+                  {notebookClues.map((clue) => {
+                    const selectedIdx = selectedLinkIds.indexOf(clue.id);
+                    const isPicked = selectedIdx !== -1;
+                    const isOpen = openClueId === clue.id;
+
                     return (
                       <div
                         key={clue.id}
-                        style={{
-                          padding: "0.75rem",
-                          borderRadius: 10,
-                          background: isPickedForLink ? "rgba(245, 158, 11, 0.12)" : "var(--bg-elevated)",
-                          border: isPickedForLink
-                            ? "1px solid var(--accent-amber)"
-                            : clue.isShared
-                              ? "1px solid rgba(16, 185, 129, 0.35)"
-                              : "1px solid var(--border-subtle)",
-                        }}
+                        className={`evidence-card ${isPicked ? "evidence-card--selected" : ""}`}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                          <strong style={{ fontSize: "0.88rem" }}>{clue.title}</strong>
-                          <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleOpenClue(clue.id)}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              color: isPicked ? "#fef08a" : "var(--text-primary)",
+                              fontWeight: 700,
+                              fontSize: "0.88rem",
+                              cursor: "pointer",
+                              padding: 0,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                              textAlign: "left",
+                            }}
+                          >
+                            <span>{clue.title}</span>
+                            {isOpen ? <ChevronUp size={15} color="#facc15" /> : <ChevronDown size={15} color="#9ca3af" />}
+                          </button>
+
+                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                            {isPicked && (
+                              <span
+                                className="font-mono"
+                                style={{
+                                  fontSize: "0.7rem",
+                                  padding: "0.15rem 0.45rem",
+                                  borderRadius: 999,
+                                  background: "#facc15",
+                                  color: "#111318",
+                                  fontWeight: 800,
+                                }}
+                              >
+                                SLOT 0{selectedIdx + 1}
+                              </span>
+                            )}
                             <span className="badge badge-amber">{clue.forensicTag}</span>
                             <span className={`badge ${clue.isShared ? "badge-emerald" : "badge-crimson"}`}>
                               {clue.isShared ? <Eye size={11} /> : <EyeOff size={11} />}
@@ -436,17 +542,58 @@ export const InvestigationBoard: React.FC<Props> = ({
                             </span>
                           </div>
                         </div>
+
                         <p style={{ margin: "0.4rem 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
                           {clue.summary}
                         </p>
-                        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
+
+                        {isOpen && (
+                          <div
+                            style={{
+                              marginTop: "0.55rem",
+                              padding: "0.65rem",
+                              borderRadius: 8,
+                              background: "rgba(11, 13, 18, 0.7)",
+                              border: "1px solid rgba(250, 204, 21, 0.25)",
+                              fontSize: "0.8rem",
+                            }}
+                          >
+                            <div style={{ color: "#fde047", marginBottom: 4 }}>
+                              <strong>Timestamp Hint:</strong> {clue.timestampHint} • <strong>Location:</strong> {clue.roomId}
+                            </div>
+                            <label style={{ display: "block", color: "var(--text-secondary)", marginBottom: 4 }}>
+                              Your Personal Case Note:
+                            </label>
+                            <input
+                              className="input-field"
+                              style={{ fontSize: "0.8rem", padding: "0.4rem 0.6rem" }}
+                              placeholder="Write a quick note about this clue..."
+                              value={customNotes[clue.id] ?? ""}
+                              onChange={(e) =>
+                                setCustomNotes((prev) => ({ ...prev, [clue.id]: e.target.value }))
+                              }
+                            />
+                          </div>
+                        )}
+
+                        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
                           <button
                             type="button"
-                            className={`btn ${isPickedForLink ? "btn-amber" : "btn-ghost"}`}
+                            className={`btn ${isPicked ? "btn-amber" : "btn-ghost"}`}
                             style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
                             onClick={() => toggleLinkSelection(clue.id)}
                           >
-                            <Link2 size={13} /> {isPickedForLink ? "Selected to Link" : "Pick to Link"}
+                            <Link2 size={13} />
+                            {isPicked ? `Selected (Slot 0${selectedIdx + 1})` : "Select for Link"}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.78rem" }}
+                            onClick={() => handleToggleOpenClue(clue.id)}
+                          >
+                            {isOpen ? "Close Note" : "Open Note"}
                           </button>
 
                           {!clue.isShared && clue.isFoundByMe && (
@@ -476,7 +623,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                   })}
                 </div>
 
-                {/* EVIDENCE LINK DEDUCTION BAR */}
+                {/* LINK EVIDENCE SUBMIT BAR */}
                 <div
                   style={{
                     marginTop: "0.85rem",
@@ -489,13 +636,13 @@ export const InvestigationBoard: React.FC<Props> = ({
                     flexWrap: "wrap",
                   }}
                 >
-                  <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                    Selected for Link: <strong>{selectedLinkIds.length} / 2</strong>
+                  <span style={{ fontSize: "0.78rem", color: "#fde047" }}>
+                    Slots Filled: <strong>{selectedLinkIds.length} / 2</strong>
                   </span>
                   <button
                     type="button"
                     className="btn btn-amber"
-                    style={{ padding: "0.45rem 0.8rem", fontSize: "0.8rem" }}
+                    style={{ padding: "0.45rem 0.85rem", fontSize: "0.8rem" }}
                     disabled={selectedLinkIds.length !== 2 || match.me.linkTriesRemaining <= 0}
                     onClick={() => {
                       const [clueAId, clueBId] = selectedLinkIds;
@@ -503,7 +650,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                       runAction("link", { clueAId, clueBId });
                     }}
                   >
-                    <Link2 size={14} /> Link Selected Clues ({match.me.linkTriesRemaining} left)
+                    <Link2 size={14} /> Link Evidence ({match.me.linkTriesRemaining} Tries Left)
                   </button>
                 </div>
               </>
@@ -532,7 +679,7 @@ export const InvestigationBoard: React.FC<Props> = ({
           </div>
 
           {/* SLAM CONTRADICTION PANEL */}
-          {match.clues.length > 0 && match.phase !== "REVEAL" && (
+          {notebookClues.length > 0 && match.phase !== "REVEAL" && (
             <div className="dossier-panel" style={{ padding: "1.2rem" }}>
               <strong className="font-display" style={{ color: "#fca5a5" }}>
                 SLAM A CONTRADICTION
@@ -580,7 +727,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                   }}
                 >
                   <option value="">Select Proof Clue Card...</option>
-                  {match.clues.map((c) => (
+                  {notebookClues.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title}
                     </option>
@@ -662,7 +809,7 @@ export const InvestigationBoard: React.FC<Props> = ({
                   }}
                 >
                   <option value="">3. WHICH CLUE proves it?</option>
-                  {match.clues.map((c) => (
+                  {notebookClues.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title}
                     </option>

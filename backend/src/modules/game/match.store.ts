@@ -242,7 +242,9 @@ class MatchCoordinator {
       const fallbackClues = story.clues.filter((c) => c.roomId === roomId);
       const pool = roomClues.length > 0 ? roomClues : fallbackClues;
 
-      const unfound = pool.find((c) => !player.foundClueIds.includes(c.id)) ?? pool[0];
+      const unfoundInRoom = pool.find((c) => !player.foundClueIds.includes(c.id));
+      const unfoundInStory = story.clues.find((c) => !player.foundClueIds.includes(c.id));
+      const unfound = unfoundInRoom ?? unfoundInStory ?? pool[0];
       player.investigationPoints -= 1;
 
       if (unfound && !player.foundClueIds.includes(unfound.id)) {
@@ -479,3 +481,4 @@ class MatchCoordinator {
 }
 
 export const matchCoordinator = new MatchCoordinator();
+
