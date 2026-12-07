@@ -1,4 +1,5 @@
-﻿const DEFAULT_API_BASE_URL = "https://alibi-3d7e9.containers.snapdeploy.app";
+﻿/// <reference types="vite/client" />
+const DEFAULT_API_BASE_URL = "https://alibi-3d7e9.containers.snapdeploy.app";
 
 const rawApiUrl =
   (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
