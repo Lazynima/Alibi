@@ -1,101 +1,62 @@
-# ALIBI — Multiplayer Detective & Deception Deduction Game
+﻿# 🕵️ ALIBI — Multiplayer Detective & Deception Deduction Game
 
-**ALIBI** is a real-time multiplayer mystery and social-deduction party game (3–6 players) inspired by *Clue*, *Agatha Christie*, and *Ace Attorney*. Built with a clean, modular full-stack TypeScript architecture, strict asymmetric field-level security, atomic state transitions, and zero paid AI APIs.
+A real-time multiplayer mystery and social-deduction game (3–6 players) inspired by Clue, Agatha Christie, and Ace Attorney. Search crime-scene rooms, compare suspect alibis across time slots, catch contradictions before a mid-game twist flips the case, and lock in your final accusation.
 
-## Core Features
-
-- **Real Deductive Mystery Gameplay:**
-  - **The Petty Secret Rule:** One player is secretly the **Culprit**, while every innocent player also carries a harmless petty secret—creating authentic red herrings without punishing nervous players arbitrarily.
-  - **Limited Investigation Points:** Each player gets **2 Investigation Points** per match to search a 5-room interactive crime-scene floor plan, forcing players to share findings, compare timelines (`9:15`, `9:30`, `9:45`), and cross-examine alibis.
-  - **The "CONTRADICTION!" Slam:** Any player can challenge a suspect's claimed alibi by slamming a collected Clue Card onto the shared Evidence Board, triggering a dramatic table-wide alert and hot-seat timer.
-  - **Midpoint Forensic Twist:** Halfway through interrogation, the server unlocks a late forensic report (e.g., delayed poison onset or tampered security logs) that flips timelines upside down.
-  - **3-Part Final Case Theory:** Players lock in **WHO** did it, **HOW** they did it, and **WHICH CLUE** breaks their alibi before the cinematic Case Solved reveal.
-- **Multiple Crafted Story Packs:**
-  - *The Locked Dressing Room* (Gothic Opera House Poisoning)
-  - *Express Car #4* (Overnight Luxury Train Diamond Heist)
-  - *Blackout at Sector 9* (Orbital Research Station Sabotage)
-- **Production-Grade Engineering:**
-  - **Asymmetric Information Security:** Backend serializers strip secret culprit identity, unsearched room clues, and other players' private petty secrets at the API/Socket boundary—even inspecting network traffic in DevTools will never leak hidden state.
-  - **Atomic Concurrency Guards:** Room joins, investigation clicks (max 2 per player), single-use culprit clue tampering, and accusation locks are enforced atomically with optimistic/transactional locks.
-  - **Full Auth + Quick-Join Guest Sessions:** Argon2id password hashing, 15-minute JWT access tokens, rotating 7-day refresh token families with replay revocation, plus 1-click guest tokens so friends on Discord can jump in immediately.
-  - **Discord Activity Ready:** Structured with clean viewport framing and session initialization ready for `@discord/embedded-app-sdk`.
+🌐 **Play Live:** [https://alibi.open-play-alibi.workers.dev](https://alibi.open-play-alibi.workers.dev)
 
 ---
 
-## Architecture Overview
+## ✨ Features & Engineering Highlights
 
-```text
-alibi-mystery-game/
-├── backend/
-│   ├── prisma/
-│   │   ├── schema.prisma          # PostgreSQL relational schema (users, refresh_tokens, rooms, matches, clues)
-│   │   └── seed.ts                # Story packs & synthetic test fixtures
-│   ├── src/
-│   │   ├── config/                # Env validation & security constants
-│   │   ├── data/                  # Crafted mystery story packs (Opera House, Express Car #4, Sector 9)
-│   │   ├── middleware/            # Auth guards, CSRF/Origin validation, rate limiting
-│   │   ├── modules/
-│   │   │   ├── auth/              # Argon2id, JWT access + rotating refresh token families
-│   │   │   ├── rooms/             # 6-char invite codes, lobby state, ready checks
-│   │   │   └── game/              # Deterministic engine, asymmetric serializer, contradiction slam, scoring
-│   │   ├── realtime/              # Socket.IO server with room-scoped asymmetric broadcasts
-│   │   ├── app.ts                 # Express app factory
-│   │   └── index.ts               # HTTP + Socket.IO entrypoint
-│   └── tests/                     # Vitest suite (auth, replay revocation, asymmetric leaks, concurrency)
-├── frontend/
-│   ├── src/
-│   │   ├── components/            # Noir Casefile UI primitives (DossierCard, ContradictionBanner, Timer)
-│   │   ├── features/
-│   │   │   ├── auth/              # Login, Signup & 1-Click Discord/Guest Quick-Join
-│   │   │   ├── lobby/             # Case Pack Selector, Invite Code Copy, Player Dossier Slots
-│   │   │   └── board/             # Interactive 5-Room Floor Plan, Clue Notebook, Timeline Grid, Reveal Modal
-│   │   ├── lib/                   # Typed API client, Socket client, Sound/Visual FX helpers
-│   │   └── styles/                # Noir Casefile CSS design tokens & animations
-├── docker-compose.yml             # One-command PostgreSQL + Backend + Frontend stack
-└── .github/workflows/ci.yml       # Automated typecheck + test pipeline
-```
+* **🎭 The Petty Secret Rule** - One player is secretly the Culprit, while innocent players hold harmless petty secrets that create natural red herrings.
+* **🔍 Limited Investigation Points** - Each player gets 2 Investigation Points per match to search crime-scene rooms, compare timelines, and cross-examine alibis.
+* **🚨 Contradiction Challenges** - Present evidence against a suspect's claimed alibi to trigger a table-wide alert.
+* **🌀 Midpoint Forensic Twist** - A mid-match forensic update shifts the timeline before final accusations lock in.
+* **🎬 Story Packs** - Includes *The Locked Dressing Room*, *Express Car #4*, and *Blackout at Sector 9*.
+* **🔒 Server-Side State & Concurrency Protection** - Sensitive match state is filtered server-side before reaching clients, and key actions (room joins, searches, tampering, accusations) are guarded against race conditions.
+* **🔐 Guest & Account Auth** - Supports instant guest sessions as well as account registration and sign-in.
 
 ---
 
-## Quick Start (Local Development)
+## 🛠️ Tech Stack
 
-### 1. Start PostgreSQL
-```bash
+### Frontend
+* **Framework:** React + TypeScript
+* **Build Tool:** Vite
+* **Real-Time Client:** Socket.IO Client
+* **UI & Audio:** Lucide React & Web Audio API
+
+### Backend
+* **Runtime:** Node.js + TypeScript
+* **Framework:** Express
+* **Real-Time Engine:** Socket.IO
+* **Database & ORM:** PostgreSQL + Prisma
+
+---
+
+## 🚀 Quick Start (Local Development)
+
+### Step 1: Start PostgreSQL
 docker compose up -d postgres
-```
 
-### 2. Setup & Run Backend
-```bash
+### Step 2: Run the Backend
 cd backend
 cp .env.example .env
 npm install
 npm run db:generate
 npm run db:push
 npm run dev
-```
 
-### 3. Setup & Run Frontend
-```bash
+### Step 3: Run the Frontend
 cd frontend
 cp .env.example .env
 npm install
 npm run dev
-```
 
-Open **http://localhost:5173** in two or three browser tabs (or share your local tunnel URL in Discord) to play a full match!
+Open http://localhost:5173 in multiple browser tabs to test locally, or play directly at https://alibi.open-play-alibi.workers.dev.
 
 ---
 
-## Running Tests
+## 📄 Copyright
 
-```bash
-cd backend
-npm test
-```
-
-Includes automated verification for:
-- Argon2id hashing & case-insensitive unique email registration
-- Refresh token rotation & full token-family revocation on replay
-- **Asymmetric security leak tests** (proving innocent players cannot see culprit identity or unsearched room clues)
-- **Concurrency tests** (proving a player cannot exceed 2 investigation clicks under parallel requests)
-- Deterministic final case theory scoring
+Copyright (c) 2026 Mohamed Amine Najem. All rights reserved.
