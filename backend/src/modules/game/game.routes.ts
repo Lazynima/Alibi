@@ -82,7 +82,6 @@ export function createGameRouter(): Router {
         displayName: req.user!.displayName,
         avatarSeed: String(req.body?.avatarSeed ?? "detective-2"),
       });
-      io?.to(`room:${room.inviteCode}`).emit("room:state", room);
       res.json({ room });
     } catch (err) {
       const message = err instanceof Error ? err.message : "JOIN_FAILED";
@@ -97,7 +96,6 @@ export function createGameRouter(): Router {
         req.user!.sub,
         Boolean(req.body?.isReady)
       );
-      io?.to(`room:${room.inviteCode}`).emit("room:state", room);
       res.json({ room });
     } catch (err) {
       const message = err instanceof Error ? err.message : "READY_FAILED";
@@ -112,7 +110,6 @@ export function createGameRouter(): Router {
         req.user!.sub,
         String(req.body?.storyId ?? "opera-house")
       );
-      io?.to(`room:${room.inviteCode}`).emit("room:state", room);
       res.json({ room });
     } catch (err) {
       const message = err instanceof Error ? err.message : "STORY_SELECT_FAILED";
@@ -124,9 +121,6 @@ export function createGameRouter(): Router {
     try {
       const match = await matchCoordinator.startMatch(String(req.params.inviteCode), req.user!.sub);
       const room = matchCoordinator.getRoomByCode(String(req.params.inviteCode));
-      if (room) {
-        io?.to(`room:${room.inviteCode}`).emit("room:started", { matchId: match.matchId });
-      }
             res.status(201).json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "START_FAILED";
@@ -240,9 +234,6 @@ export function createGameRouter(): Router {
         parsed.data.statementNote
       );
       const latestContradiction = match.contradictions[match.contradictions.length - 1];
-      for (const p of match.players) {
-        io?.to(`user:${p.userId}`).emit("match:contradiction", latestContradiction);
-      }
             res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "CONTRADICTION_FAILED";
@@ -300,6 +291,7 @@ export function createGameRouter(): Router {
 
   return router;
 }
+
 
 
 
