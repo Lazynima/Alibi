@@ -40,16 +40,8 @@ const AccusationSchema = z.object({
   accusedClueId: z.string().min(1),
 });
 
-function broadcastMatchUpdate(io: SocketServer | undefined, matchId: string) {
-  if (!io) return;
-  const match = matchCoordinator.getMatch(matchId);
-  if (!match) return;
-  for (const player of match.players) {
-    // HTTP polling active);
-  }
-}
 
-export function createGameRouter(io?: SocketServer): Router {
+export function createGameRouter(): Router {
   const router = Router();
 
   router.get("/stories", (_req, res) => {
@@ -135,8 +127,7 @@ export function createGameRouter(io?: SocketServer): Router {
       if (room) {
         io?.to(`room:${room.inviteCode}`).emit("room:started", { matchId: match.matchId });
       }
-      broadcastMatchUpdate(io, match.matchId);
-      res.status(201).json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.status(201).json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "START_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -168,8 +159,7 @@ export function createGameRouter(io?: SocketServer): Router {
         req.user!.sub,
         parsed.data.roomId
       );
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "INVESTIGATE_FAILED";
       res.status(409).json({ error: { code: message } });
@@ -189,8 +179,7 @@ export function createGameRouter(io?: SocketServer): Router {
         parsed.data.clueAId,
         parsed.data.clueBId
       );
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "LINK_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -209,8 +198,7 @@ export function createGameRouter(io?: SocketServer): Router {
         req.user!.sub,
         parsed.data.clueId
       );
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "SHARE_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -229,8 +217,7 @@ export function createGameRouter(io?: SocketServer): Router {
         req.user!.sub,
         parsed.data.clueId
       );
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "TAMPER_FAILED";
       res.status(403).json({ error: { code: message } });
@@ -256,8 +243,7 @@ export function createGameRouter(io?: SocketServer): Router {
       for (const p of match.players) {
         io?.to(`user:${p.userId}`).emit("match:contradiction", latestContradiction);
       }
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "CONTRADICTION_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -276,8 +262,7 @@ export function createGameRouter(io?: SocketServer): Router {
         req.user!.sub,
         parsed.data.body
       );
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "CHAT_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -287,8 +272,7 @@ export function createGameRouter(io?: SocketServer): Router {
   router.post("/matches/:matchId/advance", requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const match = await matchCoordinator.advancePhase(String(req.params.matchId));
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "ADVANCE_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -307,8 +291,7 @@ export function createGameRouter(io?: SocketServer): Router {
         req.user!.sub,
         parsed.data
       );
-      broadcastMatchUpdate(io, match.matchId);
-      res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
+            res.json({ state: serializeMatchForPlayer(match, req.user!.sub) });
     } catch (err) {
       const message = err instanceof Error ? err.message : "ACCUSE_FAILED";
       res.status(400).json({ error: { code: message } });
@@ -317,5 +300,6 @@ export function createGameRouter(io?: SocketServer): Router {
 
   return router;
 }
+
 
 
